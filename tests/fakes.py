@@ -6,10 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from suivi.adapters.driving.gui.contract import interfaces as v
+from suivi.application.dto import LedgerFileContent
 from suivi.application.errors import StorageError
 from suivi.application.naming import slug
-from suivi.application.ports.outbound import (Clock, DrivenPorts, FileOpener, LedgerRepository, LocationPolicy,
-                                              ReportExporter, TransactionImporter, WalletRegistry)
+from suivi.application.ports.outbound import (Clock, DrivenPorts, FileOpener, LedgerFiles, LedgerRepository,
+                                              LocationPolicy, ReportExporter, TransactionImporter, WalletRegistry)
 from suivi.domain.model.ledger import Ledger
 from suivi.domain.model.wallet import WalletCatalog, WalletRef
 
@@ -103,9 +104,28 @@ class FakeExporter(ReportExporter):
         self.exported.append((report, destination))
 
 
+class InMemoryLedgerFiles(LedgerFiles):
+    """Fichier d'échange simulé : `contents[chemin]` = ce que « lirait » inspect ; `written` = ce qui a été exporté."""
+    patterns = ("*.mem",)
+    file_extension = ".mem"
+
+    def __init__(self):
+        self.contents: dict[str, LedgerFileContent] = {}
+        self.written: dict[str, Ledger] = {}
+
+    def inspect(self, source):
+        if source not in self.contents:
+            raise StorageError(f"Fichier introuvable : {source}")
+        return self.contents[source]
+
+    def write(self, destination, ledger):
+        self.written[destination] = ledger.copy()
+
+
 def make_ports() -> DrivenPorts:
     return DrivenPorts(ledgers=InMemoryLedgers(), locations=InMemoryLocations(), registry=InMemoryRegistry(),
-                       importer=FakeImporter(), exporter=FakeExporter(), opener=RecordingOpener(),
+                       importer=FakeImporter(), exporter=FakeExporter(), files=InMemoryLedgerFiles(),
+                       opener=RecordingOpener(),
                        clock=FixedClock())
 
 

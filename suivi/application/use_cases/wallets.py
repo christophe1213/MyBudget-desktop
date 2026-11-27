@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import os
+
 from ...domain.model.errors import DomainError
 from ...domain.model.ledger import Ledger
+from ...domain.model.transaction import Kind
 from ...domain.model.wallet import WalletCatalog, WalletRef
 from ...domain.services.balances import BalanceCalculator
-from ..dto import WalletSummary
+from ..dto import CategoryInfo, LedgerFileContent, WalletImportPreview, WalletSummary
 from ..errors import StorageError
 from ..events import Event, EventEmitter
+from ..naming import slug
 from ..ports.inbound import ManageWallets
-from ..ports.outbound import LedgerRepository, LocationPolicy, WalletRegistry
+from ..ports.outbound import LedgerFiles, LedgerRepository, LocationPolicy, WalletRegistry
 from ..session import LedgerSession
 
 
@@ -16,13 +20,15 @@ class WalletsUseCase(ManageWallets):
     """Créer, associer, renommer, retirer et ouvrir des portefeuilles (le stockage n'est jamais supprimé)."""
 
     def __init__(self, registry: WalletRegistry, ledgers: LedgerRepository, locations: LocationPolicy,
-                 balances: BalanceCalculator, session: LedgerSession, events: EventEmitter):
+                 balances: BalanceCalculator, session: LedgerSession, events: EventEmitter,
+                 files: LedgerFiles):
         self._registry = registry
         self._ledgers = ledgers
         self._locations = locations
         self._balances = balances
         self._session = session
         self._events = events
+        self._files = files
         self._catalog: WalletCatalog | None = None   # chargé par start()
 
     # ---- consultation --------------------------------------------------------------------
@@ -39,12 +45,13 @@ class WalletsUseCase(ManageWallets):
         result = []
         for ref in self._catalog.wallets:
             active = ref.name == self._catalog.active
+            shown = self._locations.describe(ref.location)
             ledger = self._session.ledger if active else self._read(ref.location)
             if ledger is None:
-                result.append(WalletSummary(ref.name, ref.location, active, None, None))
+                result.append(WalletSummary(ref.name, ref.location, active, None, None, shown))
             else:
                 result.append(WalletSummary(ref.name, ref.location, active, len(ledger.transactions),
-                                            self._balances.total(ledger)))
+                                            self._balances.total(ledger), shown))
         return result
 
     def _read(self, location: str):
@@ -103,6 +110,55 @@ class WalletsUseCase(ManageWallets):
         else:
             self._catalog = remaining
             self._persist_and_notify()
+
+    def removal_deletes_data(self) -> bool:
+        return bool(self._locations.deletes_data_on_remove)
+
+    # ---- fichier d'échange (Excel) : import avec validation, export ---------------------------
+    def import_patterns(self) -> tuple:
+        return tuple(self._files.patterns)
+
+    def preview_wallet_import(self, source: str) -> WalletImportPreview:
+        content = self._read_file(source)
+        ledger = content.ledger
+        deposits = sum(t.amount for t in ledger.transactions if t.kind is Kind.DEPOSIT)
+        expenses = sum(t.amount for t in ledger.transactions if t.kind is Kind.EXPENSE)
+        categories = tuple(CategoryInfo(c, ledger.category_usage(c), ledger.daily_budget(c))
+                           for c in ledger.categories)
+        deduced = tuple(c for c in ledger.categories if c not in content.declared_categories)
+        suggested = os.path.splitext(os.path.basename(source))[0]
+        return WalletImportPreview(suggested, ledger.initial_balance, ledger.transactions, categories, deduced,
+                                   content.issues, content.ignored_rows, deposits, expenses)
+
+    def import_wallet(self, source: str, name: str) -> WalletRef:
+        name = name.strip()
+        self._catalog.check_name(name)   # avant de lire le fichier : échec rapide
+        ledger = self._read_file(source).ledger
+        location = self._locations.suggest_location(name, [w.location for w in self._catalog.wallets])
+        ref = WalletRef(name, location)
+        catalog = self._catalog.with_wallet(ref, make_active=True)
+        self._ledgers.save(location, ledger)
+        self._switch(catalog)
+        return ref
+
+    def _read_file(self, source: str) -> LedgerFileContent:
+        content = self._files.inspect(source)
+        if not content.ledger.transactions and not content.ledger.categories:
+            raise DomainError("Ce fichier ne contient aucune transaction ni catégorie valide.")
+        return content
+
+    def export_file_name(self, name: str) -> str:
+        return f"{slug(name)}{self._files.file_extension}"
+
+    def export_wallet(self, name: str, destination: str) -> None:
+        ref = self._catalog.find(name)
+        if ref.name == self._catalog.active:
+            ledger = self._session.ledger
+        elif self._ledgers.exists(ref.location):
+            ledger = self._ledgers.load(ref.location)
+        else:
+            raise DomainError(f"Le stockage du portefeuille « {name} » est introuvable.")
+        self._files.write(destination, ledger)
 
     # ---- interne ---------------------------------------------------------------------------
     def _switch(self, catalog: WalletCatalog) -> None:

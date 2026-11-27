@@ -30,6 +30,16 @@ class Row:
 
 
 @dataclass(frozen=True)
+class TableSection:
+    """Un tableau à afficher dans une fenêtre de validation (un onglet par section)."""
+    title: str
+    headers: tuple[str, ...]
+    rows: tuple[Row, ...]
+    widths: tuple[int, ...] = ()           # largeur de chaque colonne (défaut : 120)
+    right_aligned: tuple[int, ...] = ()    # numéros des colonnes alignées à droite (montants)
+
+
+@dataclass(frozen=True)
 class TransactionForm:
     date: str
     category: str

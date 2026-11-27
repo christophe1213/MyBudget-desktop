@@ -15,6 +15,11 @@ def normalize_header(value) -> str:
     return "" if value is None else str(value).strip().lower().replace("é", "e")
 
 
+def parse_kind(value) -> Optional[Kind]:
+    """« dépense » / « dépôt » (avec ou sans accent, casse libre) ; None si inconnu."""
+    return _KINDS.get(str(value or "").strip().lower())
+
+
 def parse_date_cell(value) -> Optional[dt.date]:
     if isinstance(value, dt.datetime):
         return value.date()

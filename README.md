@@ -2,15 +2,31 @@
 
 ```
 pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel
-python main.py                       # écran de connexion, puis l'application (données Excel)
+python main.py                       # écran de connexion, puis l'application (données dans repere.db, SQLite)
 python main.py --no-auth             # sans écran de connexion (développement)
 python main.py --classic             # interface tkinter classique (sans connexion)
-python main.py --sqlite              # données financières dans SQLite (suivi.db) ; combinable
+python main.py --excel               # ancien stockage : classeurs Excel + portefeuilles.txt + journal .txt ; combinable
 python -m unittest discover -s tests -t .
-python migrate_excel_to_sqlite.py    # copie les portefeuilles Excel vers SQLite
+python migrate_excel_to_sqlite.py    # copie les anciens fichiers (Excel, .txt) vers repere.db ; sans rien supprimer
 pyinstaller --onefile --windowed --name SuiviTransactions main.py
 ```
-Vos fichiers actuels (`transactions*.xlsx`, `portefeuilles.txt`) se lisent tels quels : copiez-les à côté de `main.py`.
+Vos anciens fichiers (`transactions*.xlsx`, `portefeuilles.txt`, `journal_synchronisation.txt`) sont copiés dans
+`repere.db` au premier démarrage (si la base n'existe pas encore) ; ils restent en place, intacts.
+
+## Stockage : SQLite, avec Excel comme format d'échange
+
+Une seule base `repere.db`, au schéma de la version web (`adapters/driven/sqlite/schema.py`, migrations versionnées par
+`PRAGMA user_version`) : `wallet`, `category`, `transaction` (montants entiers, identifiants UUID), `app_setting`
+(portefeuille ouvert), `sync_log` (journal de synchronisation, remplace le `.txt`), et `app_user` / `sync_device`
+(créées par le schéma, pas encore utilisées : les comptes restent dans `comptes.db`).
+
+- **Exporter vers Excel** (onglet Portefeuilles) : enregistre un portefeuille dans un classeur (Transactions, Catégories,
+  Solde par date, Détail catégories, Paramètres).
+- **Importer un Excel** : lit le classeur SANS rien créer, puis affiche une fenêtre de validation (onglets Transactions,
+  Catégories, Problèmes). Chaque ligne invalide (date, type, montant non entier, catégorie manquante...) est listée avec son
+  numéro et ne sera pas importée ; l'utilisateur valide, choisit le nom, et le portefeuille est créé.
+- Réécrire un portefeuille ne recrée pas ses lignes : celles qui n'ont pas changé gardent leur identifiant.
+- Supprimer un portefeuille supprime ses données (cascade) : l'interface le dit et conseille de l'exporter d'abord.
 
 ## L'idée
 
@@ -40,7 +56,7 @@ uniquement par des **ports** (interfaces). Les **adaptateurs** branchent une tec
 | `suivi/application/ports/inbound.py` | **Ports entrants** : ce que l'application offre (`ManageTransactions`, `PlanBudgets`…) | domaine |
 | `suivi/application/ports/outbound.py` | **Ports sortants** : ce dont elle a besoin (`LedgerRepository`, `WalletRegistry`, `Clock`…) | domaine |
 | `suivi/application/use_cases/`, `session.py` | Cas d'usage : orchestrent le domaine à travers les ports | domaine, application |
-| `suivi/adapters/driven/` | Adaptateurs pilotés : `excel/`, `sqlite/`, registre texte, système | domaine, application, `openpyxl` |
+| `suivi/adapters/driven/` | Adaptateurs pilotés : `sqlite/` (stockage par défaut), `excel/` (ancien stockage, import / export), `migration.py`, système | domaine, application, `openpyxl` |
 | `suivi/adapters/driving/gui/` | Adaptateur pilotant : `contract/` (contrats des vues), `controllers/` (sans aucune bibliothèque graphique), `chart_painter.py` (graphique partagé), `ctk/` (**interface customtkinter**), `tk/` (interface tkinter classique) | domaine, application ; `customtkinter` dans `ctk/` seulement, `tkinter` dans `tk/` et `ctk/` |
 | `suivi/bootstrap.py`, `main.py` | Racine de composition : seul endroit qui assemble les classes concrètes | tout |
 
@@ -122,7 +138,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 
 **Changer l'ORM ou la base des comptes** (PostgreSQL, autre ORM) : réécrire `sqlmodel_auth/store.py` seulement.
 
-## Les tests (106)
+## Les tests (248)
 
 | Fichier | Ce qu'il prouve |
 |---|---|
@@ -133,7 +149,9 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_tk_views_smoke.py` | Les **deux** interfaces (tkinter et customtkinter) respectent leurs contrats ; parcours complet pour chaque couple interface × stockage (bibliothèques simulées) |
 | `test_chart_painter.py` | Le dessin du graphique (couleurs, jours au-dessus du budget, cas limites) |
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
-| `test_migration.py` | Migration Excel → SQLite uniquement par les ports |
+| `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
+| `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_wallet_files.py` | Lecture tolérante d'un Excel (toutes les lignes invalides signalées), aller-retour export / import, parcours de validation |
 | `test_auth_service.py` | Règles de compte et cas d'usage d'authentification (verrouillage, jeton, expiration, réinitialisation) |
 | `test_auth_adapters.py` | scrypt, SQLModel + SQLite réel, jeton jamais stocké en clair, session locale |
 | `test_auth_controller.py` | L'écran d'authentification (vues simulées) : salutation, erreurs en ligne, reprise de session |

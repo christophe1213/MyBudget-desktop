@@ -19,7 +19,7 @@ from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
 from ..dto import (CategoryInfo, ImportPreview, PageSummary, PendingLine, Registration, SyncExport, SyncPreview,
-                   SyncReport, UserInfo, WalletSummary)
+                   SyncReport, UserInfo, WalletImportPreview, WalletSummary)
 
 
 class EventSource(ABC):
@@ -256,6 +256,30 @@ class ManageWallets(ABC):
 
     @abstractmethod
     def remove(self, name: str) -> None: ...
+
+    @abstractmethod
+    def removal_deletes_data(self) -> bool:
+        """True si retirer un portefeuille supprime aussi ses données (base de données)."""
+
+    @abstractmethod
+    def import_patterns(self) -> tuple:
+        """Types de fichiers qu'on peut importer en nouveau portefeuille (ex. ('*.xlsx',))."""
+
+    @abstractmethod
+    def preview_wallet_import(self, source: str) -> WalletImportPreview:
+        """Lit un fichier et montre ce qui serait créé, SANS rien modifier (DomainError / StorageError si inutilisable)."""
+
+    @abstractmethod
+    def import_wallet(self, source: str, name: str) -> WalletRef:
+        """Crée un portefeuille `name` à partir du fichier (lignes valides seulement) et l'ouvre."""
+
+    @abstractmethod
+    def export_file_name(self, name: str) -> str:
+        """Nom de fichier proposé pour exporter le portefeuille `name`."""
+
+    @abstractmethod
+    def export_wallet(self, name: str, destination: str) -> None:
+        """Enregistre les données du portefeuille `name` dans un fichier Excel."""
 
 
 class Authenticate(ABC):

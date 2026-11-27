@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
+from ..domain.model.ledger import Ledger
 from ..domain.model.transaction import Transaction
 
 
@@ -23,12 +24,48 @@ class WalletSummary:
     active: bool
     transaction_count: Optional[int]   # None : stockage introuvable ou illisible
     balance: Optional[int]
+    display: str = ""                  # emplacement tel qu'on l'affiche (vide : on affiche `location`)
 
 
 @dataclass(frozen=True)
 class ImportPreview:
     transactions: tuple[Transaction, ...]
     new_categories: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FileIssue:
+    """Un problème trouvé dans un fichier d'échange (la ligne concernée n'est pas reprise)."""
+    where: str              # feuille : « Transactions », « Catégories », « Paramètres »
+    line: Optional[int]     # numéro de ligne dans la feuille (None : problème général)
+    message: str
+
+
+@dataclass(frozen=True)
+class LedgerFileContent:
+    """Ce qu'on a pu lire dans un fichier d'échange : le livre (lignes valides seulement) et les problèmes."""
+    ledger: Ledger
+    declared_categories: tuple[str, ...]   # catégories déclarées dans le fichier (les autres sont déduites)
+    issues: tuple[FileIssue, ...] = ()
+    ignored_rows: int = 0
+
+
+@dataclass(frozen=True)
+class WalletImportPreview:
+    """Ce qui sera créé si l'utilisateur valide l'import d'un fichier en nouveau portefeuille."""
+    suggested_name: str
+    initial_balance: int
+    transactions: tuple[Transaction, ...]
+    categories: tuple[CategoryInfo, ...]
+    deduced_categories: tuple[str, ...]    # catégories absentes de la feuille « Catégories », déduites des transactions
+    issues: tuple[FileIssue, ...]
+    ignored_rows: int
+    deposits: int
+    expenses: int
+
+    @property
+    def balance(self) -> int:
+        return self.initial_balance + self.deposits - self.expenses
 
 
 @dataclass(frozen=True)

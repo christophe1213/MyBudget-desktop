@@ -99,7 +99,8 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
 
     # application : session + cas d'usage (implémentent les ports entrants)
     session = LedgerSession(ports.ledgers, events)
-    wallets = WalletsUseCase(ports.registry, ports.ledgers, ports.locations, balances, session, events)
+    wallets = WalletsUseCase(ports.registry, ports.ledgers, ports.locations, balances, session, events,
+                           ports.files)
     ledger = LedgerUseCase(session, ports.importer, ports.locations, ports.opener)
     transactions = TransactionsUseCase(session, balances)
     categories = CategoriesUseCase(session)
@@ -121,7 +122,7 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
         ReportController(events, d, ui.report, report_use_case, export_dir),
         BudgetController(events, d, ui.budget, budgets, categories),
         AnalysisController(events, d, ui.analysis, analysis, categories),
-        WalletsController(events, d, ui.wallets, wallets, nav),
+        WalletsController(events, d, ui.wallets, wallets, nav, export_dir),
     ]
     # page « Transactions » (facultative : seulement si l'interface en fournit une vue)
     page_view = getattr(ui, "transactions_page", None)

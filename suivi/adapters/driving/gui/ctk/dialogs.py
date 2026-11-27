@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 from typing import Optional, Sequence
 
 import customtkinter as ctk
 
+from ..contract.dto import TableSection
 from ..contract.interfaces import Dialogs
 from . import theme as t
-from .widgets import button, entry, label
+from .widgets import Column, Table, button, entry, label
 
 # type : (couleur, pictogramme)
 _KINDS = {"info": (t.BLUE, "i"), "warning": (t.AMBER, "!"), "error": (t.RED, "×"), "confirm": (t.GREEN, "?")}
@@ -60,6 +61,39 @@ class CtkDialogs(Dialogs):
         return filedialog.asksaveasfilename(
             title=title, initialdir=initial_dir, initialfile=initial_name, defaultextension=extension,
             filetypes=types, parent=self._root) or None
+
+    def confirm_sections(self, title: str, heading: str, notes: Sequence[str], sections: Sequence[TableSection],
+                         confirm_label: str) -> bool:
+        win, result = self._window(title, 860), {"value": False}
+        win.resizable(True, True)
+        texts = self._header(win, "confirm", heading)
+        for note in notes:
+            warning = note.startswith("Attention")
+            label(texts, note, "body" if warning else "muted", color=t.AMBER_DARK if warning else None,
+                  wraplength=740).pack(anchor="w", pady=(4, 0))
+        buttons = ctk.CTkFrame(win, fg_color="transparent")
+        buttons.pack(side="bottom", fill="x", padx=24, pady=(12, 20))
+
+        def close(value: bool) -> None:
+            result["value"] = value
+            win.destroy()
+
+        button(buttons, confirm_label, lambda: close(True), "primary", 130).pack(side="right")
+        button(buttons, "Annuler", lambda: close(False), "secondary", 120).pack(side="right", padx=(0, 10))
+        book = ttk.Notebook(win)
+        book.pack(fill="both", expand=True, padx=24, pady=(12, 0))
+        for section in sections:
+            page = ctk.CTkFrame(book, fg_color=t.WHITE)
+            columns = [Column(f"c{i}", header, section.widths[i] if i < len(section.widths) else 120,
+                              "e" if i in section.right_aligned else "w")
+                       for i, header in enumerate(section.headers)]
+            Table(page, columns, height=12).show(section.rows)
+            book.add(page, text=section.title)
+        win.bind("<Escape>", lambda _e: close(False))
+        win.protocol("WM_DELETE_WINDOW", lambda: close(False))
+        win.minsize(640, 460)
+        self._run(win, 860)
+        return result["value"]
 
     # ---- mécanique des fenêtres modales ---------------------------------------------------------------
     def _window(self, title: str, width: int):

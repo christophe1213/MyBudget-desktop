@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
 from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FlowChartData, PageFilter, PieData, Row,
-                  Tab, TransactionForm, TransferForm)
+                  Tab, TableSection, TransactionForm, TransferForm)
 
 
 # ---------------------------------------------------------------- services transverses
@@ -43,6 +43,12 @@ class Dialogs(ABC):
 
     @abstractmethod
     def ask_save_file(self, title: str, initial_dir: str, initial_name: str) -> Optional[str]: ...
+
+    @abstractmethod
+    def confirm_sections(self, title: str, heading: str, notes: Sequence[str], sections: Sequence[TableSection],
+                         confirm_label: str) -> bool:
+        """Fenêtre modale de VALIDATION : un titre, des remarques, un onglet par tableau (transactions, catégories,
+        problèmes...) et les boutons Annuler / `confirm_label`. Retourne True seulement si l'utilisateur confirme."""
 
 
 class Navigator(ABC):
@@ -484,6 +490,14 @@ class WalletsListener(ABC):
     @abstractmethod
     def on_remove(self) -> None: ...
 
+    @abstractmethod
+    def on_import_file(self) -> None:
+        """Créer un portefeuille à partir d'un fichier Excel, après validation de son contenu."""
+
+    @abstractmethod
+    def on_export(self) -> None:
+        """Enregistrer les données du portefeuille sélectionné dans un fichier Excel."""
+
 
 class WalletsView(ABC):
     @abstractmethod
@@ -494,6 +508,11 @@ class WalletsView(ABC):
 
     @abstractmethod
     def get_selected_id(self) -> Optional[str]: ...
+
+    @abstractmethod
+    def show_options(self, link_available: bool, remove_label: str) -> None:
+        """Adapte les boutons au stockage : « Ajouter un fichier existant » n'a pas de sens avec une base de
+        données ; « Retirer de la liste » devient « Supprimer » quand retirer supprime les données."""
 
 
 # ---------------------------------------------------------------- fabrique abstraite

@@ -15,7 +15,7 @@ from ...domain.model.ledger import Ledger
 from ...domain.model.transaction import Transaction
 from ...domain.model.wallet import WalletCatalog
 from ...domain.services.reports import Report
-from ..dto import LocalSession
+from ..dto import LedgerFileContent, LocalSession
 
 
 class LedgerRepository(ABC):
@@ -37,6 +37,11 @@ class LocationPolicy(ABC):
     """Règles propres à un type de stockage : nommage, normalisation, accès « fichier »."""
 
     link_patterns: tuple = ()   # types de fichiers que l'utilisateur peut « associer » (ex. ('*.xlsx',))
+    deletes_data_on_remove: bool = False   # True : retirer un portefeuille de la liste supprime aussi ses données
+
+    def describe(self, location: str) -> str:
+        """Emplacement tel qu'on l'affiche à l'utilisateur (par défaut : tel quel)."""
+        return location
 
     @abstractmethod
     def suggest_location(self, wallet_name: str, taken: Iterable[str]) -> str:
@@ -72,6 +77,22 @@ class TransactionImporter(ABC):
     def read(self, source: str) -> list[Transaction]: ...
 
 
+class LedgerFiles(ABC):
+    """Fichier d'ÉCHANGE d'un portefeuille (classeur Excel) : exporter un portefeuille, ou relire un fichier
+    avant de le transformer en portefeuille. Indépendant du stockage principal (SQLite ou Excel)."""
+    patterns: tuple = ()        # types de fichiers lisibles (ex. ('*.xlsx',))
+    file_extension: str = ""   # ex. '.xlsx'
+
+    @abstractmethod
+    def inspect(self, source: str) -> LedgerFileContent:
+        """Lecture TOLÉRANTE : les lignes valides sont reprises, les autres signalées dans `issues`.
+        Lève StorageError si le fichier est illisible ou n'a pas la structure attendue."""
+
+    @abstractmethod
+    def write(self, destination: str, ledger: Ledger) -> None:
+        """Écrit le livre dans un fichier (remplace le fichier existant). Lève StorageError si l'écriture échoue."""
+
+
 class ReportExporter(ABC):
     file_extension: str = ""   # ex. '.xlsx'
 
@@ -100,6 +121,7 @@ class DrivenPorts:
     registry: WalletRegistry
     importer: TransactionImporter
     exporter: ReportExporter
+    files: LedgerFiles
     opener: FileOpener
     clock: Clock
 

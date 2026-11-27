@@ -2,38 +2,48 @@
 from __future__ import annotations
 
 import os
+import uuid
 
-from ...application.ports.outbound import DrivenPorts
+from ...application.ports.outbound import DrivenPorts, SyncJournal
 from ...domain.model.wallet import WalletRef
 from ...domain.services.balances import BalanceCalculator
 from .excel.importer import ExcelTransactionImporter
+from .excel.ledger_files import ExcelLedgerFiles
 from .excel.locations import FileLocationPolicy
 from .excel.repository import ExcelLedgerRepository
 from .excel.report_exporter import ExcelReportExporter
+from .sqlite.journal import SqliteSyncJournal
 from .sqlite.storage import SqliteDatabase, SqliteLedgerRepository, SqliteLocationPolicy, SqliteWalletRegistry
 from .system import SystemClock, SystemFileOpener
 from .text_registry import TextFileWalletRegistry
 
 DEFAULT_WALLET_NAME = "Principal"
+DATABASE_FILE = "repere.db"   # base unique : portefeuilles, catégories, transactions, réglages, journal
 
 
 def excel_ports(data_dir: str) -> DrivenPorts:
-    """Un classeur Excel par portefeuille ; la liste des portefeuilles dans portefeuilles.txt."""
+    """Ancien stockage (option --excel) : un classeur par portefeuille, liste dans portefeuilles.txt."""
     locations = FileLocationPolicy(data_dir)
     return DrivenPorts(
         ledgers=ExcelLedgerRepository(locations, BalanceCalculator()),
         locations=locations,
         registry=TextFileWalletRegistry(data_dir, "portefeuilles.txt",
                                         WalletRef(DEFAULT_WALLET_NAME, "transactions.xlsx")),
-        importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(),
+        importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock())
 
 
 def sqlite_ports(data_dir: str) -> DrivenPorts:
-    """Tous les portefeuilles dans une seule base SQLite (suivi.db). L'import/export restent en Excel."""
-    database = SqliteDatabase(os.path.join(data_dir, "suivi.db"))
+    """Stockage par défaut : tous les portefeuilles dans une base SQLite (repere.db).
+    Excel reste le format d'échange : export d'un portefeuille, import avec validation."""
+    database = SqliteDatabase(os.path.join(data_dir, DATABASE_FILE))
     return DrivenPorts(
         ledgers=SqliteLedgerRepository(database), locations=SqliteLocationPolicy(),
-        registry=SqliteWalletRegistry(database, WalletRef(DEFAULT_WALLET_NAME, "principal")),
-        importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(),
+        registry=SqliteWalletRegistry(database, WalletRef(DEFAULT_WALLET_NAME, str(uuid.uuid4()))),
+        importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock())
+
+
+def sqlite_journal(data_dir: str) -> SyncJournal:
+    """Journal de synchronisation dans la même base (table sync_log)."""
+    return SqliteSyncJournal(SqliteDatabase(os.path.join(data_dir, DATABASE_FILE)))

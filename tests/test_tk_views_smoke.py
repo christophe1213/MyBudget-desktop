@@ -72,6 +72,7 @@ class TkViewsSmokeTest(unittest.TestCase):
         forget_gui_modules()
 
     def scenario(self, ui, dialogs, ports, location, app):
+        location = location or ports.registry.load().active_ref.location   # SQLite : identifiant (UUID) du portefeuille
         stored = lambda loc=location: ports.ledgers.load(loc)  # noqa: E731
 
         for name in ("bazar", "gouter"):      # catégories (onglet Catégories)
@@ -173,7 +174,7 @@ class TkViewsSmokeTest(unittest.TestCase):
 
     def test_toutes_les_combinaisons_interface_et_stockage(self):
         for interface in INTERFACES:
-            for make_ports, location in ((excel_ports, "transactions.xlsx"), (sqlite_ports, "principal")):
+            for make_ports, location in ((excel_ports, "transactions.xlsx"), (sqlite_ports, None)):
                 with self.subTest(interface=interface, stockage=make_ports.__name__):
                     self.run_scenario(interface, make_ports, location)
 
