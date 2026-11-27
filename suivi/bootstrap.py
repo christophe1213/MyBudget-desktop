@@ -10,7 +10,7 @@ Authentification     : `auth_ports` (comptes) est indépendant de `ports` (donn�
 """
 from __future__ import annotations
 
-from .adapters.driving.gui.contract.interfaces import SyncView, UserInterface
+from .adapters.driving.gui.contract.interfaces import SyncView, TransactionsPageView, UserInterface
 from .adapters.driving.gui.controllers.analysis import AnalysisController
 from .adapters.driving.gui.controllers.auth import AuthController
 from .adapters.driving.gui.controllers.balances import BalanceController, CategoryDetailController
@@ -22,6 +22,7 @@ from .adapters.driving.gui.controllers.header import HeaderController
 from .adapters.driving.gui.controllers.report import ReportController
 from .adapters.driving.gui.controllers.sync import SyncController
 from .adapters.driving.gui.controllers.transactions import TransactionsController
+from .adapters.driving.gui.controllers.transactions_page import TransactionsPageController
 from .adapters.driving.gui.controllers.wallets import WalletsController
 from .application.events import EventEmitter
 from .application.ports.inbound import ManageWallets
@@ -38,6 +39,7 @@ from .application.use_cases.reports import ReportsUseCase
 from .application.use_cases.settings import LedgerUseCase
 from .application.use_cases.sync import SyncUseCase
 from .application.use_cases.transactions import TransactionsUseCase
+from .application.use_cases.transactions_page import TransactionsPageUseCase
 from .application.use_cases.wallets import WalletsUseCase
 from .domain.services.balances import BalanceCalculator
 from .domain.services.budget import BudgetPlanner
@@ -121,6 +123,11 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
         AnalysisController(events, d, ui.analysis, analysis, categories),
         WalletsController(events, d, ui.wallets, wallets, nav),
     ]
+    # page « Transactions » (facultative : seulement si l'interface en fournit une vue)
+    page_view = getattr(ui, "transactions_page", None)
+    if isinstance(page_view, TransactionsPageView):
+        page = TransactionsPageUseCase(session, wallets, ports.ledgers, balances, ports.clock, events)
+        controllers.append(TransactionsPageController(events, d, page_view, page, wallets))
     # synchronisation (facultative : seulement avec un journal ET une vue qui sait l'afficher)
     if sync_journal is not None and isinstance(getattr(ui, "sync", None), SyncView):
         sync = SyncUseCase(session, wallets, ports.ledgers, sync_journal, ports.clock, events)

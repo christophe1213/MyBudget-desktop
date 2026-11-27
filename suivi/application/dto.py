@@ -1,6 +1,7 @@
 """Objets de transfert entre l'application et les adaptateurs (données simples, sans logique)."""
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
@@ -106,3 +107,21 @@ class SyncReport:
     """Résultat de la réception de données : une ligne par portefeuille reçu."""
     results: tuple[WalletSyncResult, ...]
     warnings: tuple[str, ...] = ()     # données non reprises (voir repere_import)
+
+
+@dataclass(frozen=True)
+class PendingLine:
+    """Une ligne du brouillon de la page « Transactions » (pas encore enregistrée dans un portefeuille)."""
+    group: int                 # les lignes créées par une même opération (ex. les deux côtés d'un transfert) se suivent
+    wallet: str                # « » = portefeuille actif ; sinon le nom du portefeuille qui recevra la ligne
+    transaction: Transaction
+
+
+@dataclass(frozen=True)
+class PageSummary:
+    """Cartes du haut de la page « Transactions »."""
+    wallet: str
+    balance: int
+    entries: int               # entrées du mois en cours
+    exits: int                 # sorties du mois en cours
+    month: dt.date             # un jour du mois concerné

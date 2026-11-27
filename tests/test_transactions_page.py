@@ -1,5 +1,5 @@
-"""Maquette de la page « Transactions » (customtkinter) : l'onglet existe, « Saisie » est conservée, les écrans
-s'enchaînent. Les bibliothèques graphiques sont simulées (comme dans test_tk_views_smoke) : aucune fenêtre."""
+"""Page « Transactions » (customtkinter) : l'onglet existe, « Saisie » est conservée, les écrans s'enchaînent.
+Les bibliothèques graphiques sont simulées (comme dans test_tk_views_smoke) : aucune fenêtre."""
 import importlib
 import sys
 import unittest
@@ -27,7 +27,7 @@ class TransactionsPageTest(unittest.TestCase):
             ui.navigator.show_tab(Tab.ENTRY)
         forget_gui_modules()
 
-    def test_parcours_de_la_maquette(self):
+    def test_navigation_entre_les_ecrans(self):
         with patch.dict(sys.modules, fake_gui_modules()):
             forget_gui_modules()
             _module, ui = build("ctk")
@@ -37,15 +37,18 @@ class TransactionsPageTest(unittest.TestCase):
             for name in page._screens:
                 page._show(name)
                 self.assertEqual(page.current, name)
-            page._todo()                                                           # emplacement vide : ne fait rien
+            page.show_screen("review")
+            self.assertEqual(page.current, "review")
+            with self.assertRaises(ValueError):
+                page.show_screen("inconnu")
         forget_gui_modules()
 
     def test_interface_classique_inchangee(self):
-        """L'interface tkinter classique n'a pas l'onglet maquette et se construit comme avant."""
+        """L'interface tkinter classique n'a pas la page « Transactions » et se construit comme avant."""
         with patch.dict(sys.modules, fake_gui_modules()):
             forget_gui_modules()
             _module, ui = build("tk")
-            self.assertFalse(hasattr(ui, "transactions_page"))
+            self.assertIsNone(ui.transactions_page)
         forget_gui_modules()
 
 

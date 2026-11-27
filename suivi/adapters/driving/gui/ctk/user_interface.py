@@ -128,7 +128,7 @@ class CtkUserInterface(UserInterface):
         self.header = CtkHeaderView(self.root, header_frame)
         self.dashboard = CtkDashboardView(bodies[Tab.DASHBOARD])
         self.transactions = CtkTransactionsView(bodies[Tab.ENTRY])
-        self.transactions_page = CtkTransactionsPageView(bodies[Tab.TRANSACTIONS])   # maquette : non branchée
+        self.transactions_page = CtkTransactionsPageView(bodies[Tab.TRANSACTIONS])   # branchée par bootstrap.py
         self.balances = CtkBalanceView(bodies[Tab.BALANCES])
         self.category_details = CtkCategoryDetailView(bodies[Tab.CATEGORY_DETAILS])
         self.categories = CtkCategoryManagerView(bodies[Tab.CATEGORIES])

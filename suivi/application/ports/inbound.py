@@ -17,8 +17,9 @@ from ...domain.services.budget import BudgetLine
 from ...domain.services.dashboard import BudgetShares, FlowSeries
 from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
-from ..dto import (CategoryInfo, ImportPreview, Registration, SyncExport, SyncPreview, SyncReport, UserInfo,
-                   WalletSummary)
+from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
+from ..dto import (CategoryInfo, ImportPreview, PageSummary, PendingLine, Registration, SyncExport, SyncPreview,
+                   SyncReport, UserInfo, WalletSummary)
 
 
 class EventSource(ABC):
@@ -42,6 +43,74 @@ class ManageTransactions(ABC):
 
     @abstractmethod
     def delete(self, ids: list[int]) -> None: ...
+
+
+class ManageTransactionsPage(ABC):
+    """Page « Transactions » : historique, brouillon (dépense, versement, transfert) et vérification du solde."""
+
+    # ---- lecture -------------------------------------------------------------------------------------------
+    @abstractmethod
+    def summary(self) -> PageSummary: ...
+
+    @abstractmethod
+    def categories(self) -> list[str]: ...
+
+    @abstractmethod
+    def default_budget(self) -> str:
+        """Nom du budget qui reçoit ce qui n'est pas réparti (créé à l'enregistrement s'il n'existe pas)."""
+
+    @abstractmethod
+    def destinations(self) -> list[str]:
+        """Les autres portefeuilles (destinataires possibles d'un transfert)."""
+
+    @abstractmethod
+    def history(self, kind: Optional[Kind] = None, category: Optional[str] = None,
+                start: Optional[dt.date] = None, end: Optional[dt.date] = None,
+                text: str = "") -> list[Operation]: ...
+
+    # ---- panier de versement / de transfert ----------------------------------------------------------------
+    @abstractmethod
+    def basket_line(self, category: str, days: int, to_pay: Optional[int] = None) -> BasketLine: ...
+
+    @abstractmethod
+    def critical_basket(self, days: int) -> list[BasketLine]: ...
+
+    @abstractmethod
+    def transfer_line(self, wallet: str, category: str, amount: Optional[int] = None) -> TransferLine: ...
+
+    # ---- brouillon -----------------------------------------------------------------------------------------
+    @abstractmethod
+    def pending(self) -> list[PendingLine]: ...
+
+    @abstractmethod
+    def add_expense(self, day: dt.date, category: str, label: str, amount: int) -> None: ...
+
+    @abstractmethod
+    def add_deposit(self, day: dt.date, label: str, total: int, lines: list[BasketLine]) -> int:
+        """Ajoute le versement au brouillon ; retourne la part non répartie (versée au budget par défaut)."""
+
+    @abstractmethod
+    def add_transfer(self, day: dt.date, amount: int, fee: int, wallet: str, lines: list[TransferLine],
+                     fee_category: Optional[str] = None) -> int:
+        """Ajoute le transfert (les deux côtés) au brouillon ; retourne la part non détaillée."""
+
+    @abstractmethod
+    def change_pending_amount(self, index: int, amount: int) -> None: ...
+
+    @abstractmethod
+    def remove_pending(self, indexes: list[int]) -> None:
+        """Retire les lignes données ET le reste de leur opération (un transfert ne se coupe pas en deux)."""
+
+    # ---- vérification et enregistrement --------------------------------------------------------------------
+    @abstractmethod
+    def check_balance(self, real: Optional[int]) -> BalanceCheck: ...
+
+    @abstractmethod
+    def add_adjustment(self, real: Optional[int]) -> None: ...
+
+    @abstractmethod
+    def commit(self) -> int:
+        """Enregistre tout le brouillon dans les portefeuilles ; retourne le nombre de lignes enregistrées."""
 
 
 class ManageLedger(ABC):

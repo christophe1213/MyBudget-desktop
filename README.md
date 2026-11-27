@@ -86,6 +86,22 @@ Où : calcul dans `domain/services/dashboard.py` (Python pur) → port `ViewDash
 Les dessins (`gui/dashboard_painter.py`) sont partagés par les deux interfaces (tkinter et customtkinter) :
 seule la palette change.
 
+## Page « Transactions »
+
+Onglet placé juste après « Saisie » (interface customtkinter seulement). Cinq écrans : **liste** (cartes solde / entrées /
+sorties du mois, filtres, historique, détail d'un versement), **choix** de l'opération, **dépense**, **versement**
+(panier de budgets : suggestion = coût par jour × jours − reste), **transfert** (vers un autre portefeuille, avec frais,
+éventuellement budget par budget) et **récapitulatif** (vérification du solde réel, ajustement).
+
+Chaque opération est d'abord ajoutée à un **brouillon** (en mémoire, un par portefeuille) ; « Valider et enregistrer »
+l'écrit. Un transfert écrit les deux portefeuilles : si une écriture échoue, l'autre est remis comme avant. Le reste non
+réparti d'un versement ou d'un transfert, et les ajustements, vont dans le budget « Budget par défaut » (créé à
+l'enregistrement s'il n'existe pas).
+
+Où : calculs dans `domain/services/transaction_ops.py` (Python pur) → port `ManageTransactionsPage` →
+`TransactionsPageUseCase` → `TransactionsPageController` → `ctk/transactions_page_view.py`.
+Tests : `python -m unittest tests.test_transaction_ops tests.test_transactions_page_flow tests.test_transactions_page`.
+
 ## Authentification (SQLModel + SQLite)
 
 Les **comptes** sont dans `comptes.db` (SQLModel) ; les **données financières** restent dans Excel : les deux

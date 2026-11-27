@@ -89,3 +89,46 @@ class FlowChartData:
     deposits_text: str           # légende : « Entrées · 0 Ar »
     expenses_text: str           # légende : « Sorties · 60 000 Ar »
     note: str                    # phrase affichée sous le graphique
+
+
+# ---- page « Transactions » : ce que la vue lit dans ses formulaires (texte brut) ------------------------------
+KIND_FILTERS = ("Tous", "Dépenses", "Versements")      # valeurs de la liste « Type » de l'historique
+
+
+@dataclass(frozen=True)
+class PageFilter:
+    kind: str = KIND_FILTERS[0]
+    category: str = ALL
+    start: str = ""
+    end: str = ""
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class ExpenseForm:
+    date: str
+    amount: str
+    category: str
+    label: str
+
+
+@dataclass(frozen=True)
+class DepositForm:
+    date: str
+    total: str          # montant versé
+    label: str
+    budget: str         # budget à ajouter au panier
+    days: str
+    amount: str         # montant à verser à ce budget (vide = suggestion)
+
+
+@dataclass(frozen=True)
+class TransferForm:
+    date: str
+    amount: str
+    target: str         # portefeuille destinataire
+    fee: str
+    fee_budget: str
+    by_budget: bool
+    source_budget: str
+    line_amount: str    # montant de la ligne à ajouter au panier (vide = tout le reste du budget)

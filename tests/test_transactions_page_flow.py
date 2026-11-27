@@ -1,0 +1,352 @@
+"""Page « Transactions » de bout en bout : contrôleur (vue simulée) -> cas d'usage -> domaine -> stockage EN MÉMOIRE,
+puis la vraie vue customtkinter (bibliothèques simulées) branchée sur un vrai stockage."""
+import datetime as dt
+import importlib
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from suivi.adapters.driven.wiring import sqlite_ports
+from suivi.adapters.driving.gui.contract.dto import ALL, DepositForm, ExpenseForm, PageFilter, TransferForm
+from suivi.adapters.driving.gui.contract.interfaces import Dialogs, TransactionsPageView
+from suivi.application.errors import StorageError
+from suivi.application.use_cases.transactions_page import DEFAULT_BUDGET
+from suivi.bootstrap import build_application
+from suivi.domain.model.ledger import Ledger
+from suivi.domain.model.transaction import Kind
+from suivi.domain.model.wallet import WalletCatalog, WalletRef
+from tests.fakes import make_ports, make_ui
+from tests.test_tk_views_smoke import INTERFACES, fake_gui_modules, forget_gui_modules
+
+D = dt.date
+
+
+def principal() -> Ledger:
+    led = Ledger(initial_balance=1000, categories=["Nourriture", "Loyer", "Transport"],
+                 budgets={"Nourriture": 5000, "Transport": 2000})
+    led.add_transaction(D(2026, 10, 20), "Nourriture", Kind.DEPOSIT, "Paie", 20000)
+    led.add_transaction(D(2026, 10, 20), "Loyer", Kind.DEPOSIT, "Paie", 50000)
+    led.add_transaction(D(2026, 10, 21), "Nourriture", Kind.EXPENSE, "riz", 8000)
+    led.add_transaction(D(2026, 11, 2), "Transport", Kind.EXPENSE, "taxi-be", 1500)
+    return led                                                        # solde : 61 500
+
+
+def especes() -> Ledger:
+    return Ledger(initial_balance=500, categories=["Nourriture"])
+
+
+def total(ledger: Ledger) -> int:
+    return ledger.initial_balance + sum(t.signed_amount for t in ledger.transactions)
+
+
+class PageFlowTest(unittest.TestCase):
+    def setUp(self):
+        self.ports, self.ui = make_ports(), make_ui()
+        self.ports.ledgers.stored["principal"] = principal()
+        self.ports.ledgers.stored["especes"] = especes()
+        self.ports.registry.catalog = WalletCatalog((WalletRef("Principal", "principal"),
+                                                     WalletRef("Espèces", "especes")), "Principal")
+        self.view = self.ui.transactions_page = MagicMock(spec=TransactionsPageView)
+        self.view.get_filters.return_value = PageFilter()
+        self.view.get_selected_operation.return_value = None
+        self.view.get_real_balance_text.return_value = ""
+        self.view.get_pending_selection.return_value = []
+        self.set_deposit_form()
+        self.set_transfer_form()
+        self.app = build_application(self.ui, self.ports, "/export")
+        self.app.start()
+        self.page = self.view.set_listener.call_args[0][0]
+
+    # ---- aides -----------------------------------------------------------------------------------------------
+    def set_deposit_form(self, **changes):
+        form = dict(date="05/11/2026", total="200 000", label="Paie de novembre", budget="Nourriture", days="10",
+                    amount="")
+        form.update(changes)
+        self.view.get_deposit_form.return_value = DepositForm(**form)
+
+    def set_transfer_form(self, **changes):
+        form = dict(date="05/11/2026", amount="50 000", target="Espèces", fee="2 000", fee_budget=DEFAULT_BUDGET,
+                    by_budget=False, source_budget="Nourriture", line_amount="")
+        form.update(changes)
+        self.view.get_transfer_form.return_value = TransferForm(**form)
+
+    def expense(self, amount="3 000", day="05/11/2026", category="Nourriture"):
+        self.view.get_expense_form.return_value = ExpenseForm(day, amount, category, "riz")
+        self.page.on_add_expense()
+
+    def stored(self, location="principal"):
+        return self.ports.ledgers.stored[location]
+
+    def _page_use_case(self):
+        return next(c for c in self.app.controllers if hasattr(c, "_page"))._page
+
+    # ---- cartes et historique ---------------------------------------------------------------------------------
+    def test_cartes_du_haut(self):
+        self.page.on_filter_changed()
+        self.view.show_summary.assert_called_with("Principal", "61 500 Ar", "Entrées (octobre)", "+70 000 Ar",
+                                                  "Sorties (octobre)", "−8 000 Ar")
+
+    def test_historique_filtre_et_detail_d_un_versement(self):
+        self.view.get_filters.return_value = PageFilter("Versements", ALL, "", "", "")
+        self.page.on_filter_changed()
+        rows = self.view.show_history.call_args[0][0]
+        self.assertEqual([r.values for r in rows], [("20/10/2026", "Versement", "2 budget(s)", "Paie", "+70 000 Ar")])
+        self.view.get_selected_operation.return_value = "0"
+        self.page.on_operation_selected()
+        title, detail = self.view.show_operation_detail.call_args[0]
+        self.assertEqual(title, "Détail : Versement du 20/10/2026 · Paie")
+        self.assertEqual([r.values for r in detail],
+                         [("Loyer", "71,4 %", "50 000 Ar"), ("Nourriture", "28,6 %", "20 000 Ar")])
+
+    def test_filtre_avec_dates_inversees_ne_plante_pas(self):
+        self.view.get_filters.return_value = PageFilter("Tous", ALL, "30/11/2026", "01/11/2026", "")
+        self.page.on_filter_changed()
+        self.assertEqual(self.view.show_history.call_args[0][0], [])
+
+    # ---- dépense ----------------------------------------------------------------------------------------------
+    def test_depense_reste_en_brouillon_puis_est_enregistree(self):
+        self.expense()
+        self.assertEqual(len(self.stored().transactions), 4)               # rien d'enregistré
+        self.view.show_screen.assert_called_with("review")
+        self.view.show_draft_banner.assert_called_with(1)
+        self.page.on_validate()
+        self.assertEqual(len(self.stored().transactions), 5)
+        self.assertEqual(self.stored().transactions[-1].amount, 3000)
+        self.view.show_draft_banner.assert_called_with(0)
+        self.view.show_screen.assert_called_with("list")
+        self.ui.dialogs.info.assert_called_once()
+
+    def test_saisies_invalides(self):
+        self.expense(amount="0")
+        self.expense(day="pas une date")
+        self.expense(category="Inconnue")
+        self.set_deposit_form(days="0")
+        self.page.on_add_basket_line()
+        self.set_deposit_form(total="")
+        self.page.on_add_deposit()
+        self.set_transfer_form(target="")
+        self.page.on_add_transfer()
+        self.assertEqual(self.ui.dialogs.warning.call_count, 6)
+        self.assertEqual(self._page_use_case().pending(), [])
+
+    # ---- versement -------------------------------------------------------------------------------------------
+    def test_versement_avec_panier_et_reste_au_budget_par_defaut(self):
+        self.page.on_add_basket_line()
+        rows, notice = self.view.show_deposit_basket.call_args[0]
+        self.assertEqual(rows[0].values, ("Nourriture", "5 000 Ar", "12 000 Ar", "10", "38 000 Ar"))
+        self.assertIn("162 000 Ar", notice)
+        self.page.on_add_deposit()
+        self.assertEqual([(l.transaction.category, l.transaction.amount) for l in self._page_use_case().pending()],
+                         [("Nourriture", 38000), (DEFAULT_BUDGET, 162000)])
+        self.page.on_validate()
+        ledger = self.stored()
+        self.assertIn(DEFAULT_BUDGET, ledger.categories)                      # créé à l'enregistrement
+        self.assertEqual(total(ledger), 61500 + 200000)
+
+    def test_panier_budgets_critiques_puis_retrait(self):
+        self.set_deposit_form(days="7")
+        self.page.on_add_critical_budgets()
+        rows, _notice = self.view.show_deposit_basket.call_args[0]
+        self.assertEqual([r.values[0] for r in rows], ["Nourriture", "Transport"])
+        self.view.get_deposit_basket_selection.return_value = ["0"]
+        self.page.on_remove_basket_line()
+        self.assertEqual([r.values[0] for r in self.view.show_deposit_basket.call_args[0][0]], ["Transport"])
+        self.set_deposit_form(days="1")                      # 1 jour : plus aucun budget critique n'est à compléter
+        self.page.on_add_critical_budgets()
+
+    def test_versement_qui_depasse_est_refuse(self):
+        self.set_deposit_form(total="1 000")
+        self.page.on_add_basket_line()                                         # suggestion 38 000 > 1 000
+        self.assertIn("dépassent", self.view.show_deposit_basket.call_args[0][1])
+        self.page.on_add_deposit()
+        self.ui.dialogs.warning.assert_called()
+        self.assertEqual(self._page_use_case().pending(), [])
+
+    # ---- transfert -------------------------------------------------------------------------------------------
+    def test_transfert_vers_un_autre_portefeuille(self):
+        self.view.set_destinations.assert_called_with(["Espèces"])
+        self.page.on_add_transfer()
+        lines = self._page_use_case().pending()
+        self.assertEqual([(l.wallet, l.transaction.kind, l.transaction.amount) for l in lines],
+                         [("", Kind.EXPENSE, 50000), ("", Kind.EXPENSE, 2000), ("Espèces", Kind.DEPOSIT, 50000)])
+        self.page.on_validate()
+        self.assertEqual(total(self.stored()), 61500 - 52000)
+        self.assertEqual(total(self.stored("especes")), 500 + 50000)
+        self.assertIn(DEFAULT_BUDGET, self.stored("especes").categories)
+
+    def test_transfert_par_budget_avec_reste(self):
+        self.set_transfer_form(by_budget=True, amount="20 000", fee="0")
+        self.page.on_add_transfer_line()                                       # tout le reste de « Nourriture »
+        rows, notice, visible = self.view.show_transfer_basket.call_args[0]
+        self.assertEqual((rows[0].values, visible), (("Nourriture", "Nourriture", "12 000 Ar"), True))
+        self.assertIn("8 000 Ar", notice)
+        self.page.on_add_transfer()
+        self.assertEqual([(l.wallet, l.transaction.category, l.transaction.amount)
+                          for l in self._page_use_case().pending()],
+                         [("", "Nourriture", 12000), ("", DEFAULT_BUDGET, 8000),
+                          ("Espèces", "Nourriture", 12000), ("Espèces", DEFAULT_BUDGET, 8000)])
+
+    def test_transfert_budget_sans_equivalent_va_au_budget_par_defaut(self):
+        self.set_transfer_form(by_budget=True, source_budget="Loyer", line_amount="10 000", fee="0")
+        self.page.on_add_transfer_line()
+        self.assertEqual(self.view.show_transfer_basket.call_args[0][0][0].values, ("Loyer", DEFAULT_BUDGET, "10 000 Ar"))
+
+    def test_transfert_refuse_si_solde_insuffisant(self):
+        self.set_transfer_form(amount="70 000")
+        self.page.on_add_transfer()
+        self.assertIn("Solde insuffisant", self.ui.dialogs.warning.call_args[0][1])
+
+    def test_supprimer_un_transfert_retire_les_deux_cotes(self):
+        self.page.on_add_transfer()
+        self.view.get_pending_selection.return_value = ["2"]                   # le côté « destinataire »
+        self.page.on_remove_pending()
+        self.assertEqual(self._page_use_case().pending(), [])
+
+    def test_echec_d_ecriture_remet_l_autre_portefeuille_comme_avant(self):
+        self.page.on_add_transfer()
+        original, save = self.stored("especes").copy(), self.ports.ledgers.save
+
+        def failing(location, ledger):
+            if location == "principal":
+                raise StorageError("disque plein")
+            save(location, ledger)
+        self.ports.ledgers.save = failing
+        self.page.on_validate()
+        self.ui.dialogs.error.assert_called()
+        self.assertEqual(self.stored("especes").transactions, original.transactions)     # restauré
+        self.assertEqual(len(self._page_use_case().pending()), 3)                         # brouillon conservé
+
+    # ---- récapitulatif ---------------------------------------------------------------------------------------------
+    def test_modifier_le_montant_d_une_ligne(self):
+        self.expense()
+        self.view.get_pending_selection.return_value = ["0"]
+        self.ui.dialogs.ask_int.return_value = 4500
+        self.page.on_edit_pending()
+        self.assertEqual(self._page_use_case().pending()[0].transaction.amount, 4500)
+        self.assertEqual(self.view.show_pending.call_args[0][1][0].values[-1], "−4 500 Ar")
+
+    def test_modifier_une_ligne_d_un_transfert_est_refuse(self):
+        self.page.on_add_transfer()
+        self.view.get_pending_selection.return_value = ["0"]
+        self.ui.dialogs.ask_int.return_value = 1
+        self.page.on_edit_pending()
+        self.ui.dialogs.warning.assert_called()
+        self.assertEqual(self._page_use_case().pending()[0].transaction.amount, 50000)
+
+    def test_ecart_de_solde_demande_confirmation(self):
+        self.expense()                                                          # solde calculé : 58 500
+        self.view.get_real_balance_text.return_value = "50 000"
+        self.page.on_real_balance_changed()
+        self.view.show_check.assert_called_with("58 500 Ar", "⚠ Écart de −8 500 Ar", "bad")
+        self.ui.dialogs.confirm.return_value = False
+        self.page.on_validate()
+        self.assertEqual(len(self.stored().transactions), 4)                    # refusé : rien d'enregistré
+        self.ui.dialogs.confirm.return_value = True
+        self.page.on_validate()
+        self.assertEqual(len(self.stored().transactions), 5)
+
+    def test_valider_quand_meme_n_interroge_pas(self):
+        self.expense()
+        self.view.get_real_balance_text.return_value = "1"
+        self.page.on_validate_anyway()
+        self.ui.dialogs.confirm.assert_not_called()
+        self.assertEqual(len(self.stored().transactions), 5)
+
+    def test_solde_qui_concorde_et_solde_invalide(self):
+        self.expense()
+        self.view.get_real_balance_text.return_value = "58500"
+        self.page.on_real_balance_changed()
+        self.assertEqual(self.view.show_check.call_args[0][1:], ("✓ Le solde concorde", "ok"))
+        self.view.get_real_balance_text.return_value = "abc"
+        self.page.on_real_balance_changed()
+        self.assertEqual(self.view.show_check.call_args[0][2], "bad")
+        self.view.get_real_balance_text.return_value = ""
+        self.page.on_real_balance_changed()
+        self.assertEqual(self.view.show_check.call_args[0][2], "none")
+
+    def test_ajustement_ramene_l_ecart_a_zero(self):
+        self.view.get_real_balance_text.return_value = "50 000"
+        self.page.on_real_balance_changed()
+        self.view.get_real_balance_text.return_value = "50000"
+        self.page.on_adjust()                                                   # solde calculé 61 500, réel 50 000
+        line = self._page_use_case().pending()[0].transaction
+        self.assertEqual((line.kind, line.amount, line.category), (Kind.EXPENSE, 11500, DEFAULT_BUDGET))
+        self.assertEqual(self.view.show_check.call_args[0][1:], ("✓ Le solde concorde", "ok"))
+        self.page.on_adjust()                                                   # plus d'écart : refusé
+        self.ui.dialogs.warning.assert_called()
+
+    def test_ajustement_sans_solde_reel_est_refuse(self):
+        self.page.on_adjust()
+        self.ui.dialogs.warning.assert_called()
+
+    def test_valider_une_liste_vide_est_refuse(self):
+        self.page.on_validate_anyway()
+        self.ui.dialogs.warning.assert_called()
+
+    def test_brouillon_propre_a_chaque_portefeuille(self):
+        self.expense()
+        self.assertEqual(len(self._page_use_case().pending()), 1)
+        self.app.wallets.open("Espèces")
+        self.assertEqual(self._page_use_case().pending(), [])
+        self.assertEqual(self.view.show_pending.call_args[0][1], [])
+        self.app.wallets.open("Principal")
+        self.assertEqual(len(self._page_use_case().pending()), 1)
+
+    def test_choisir_un_portefeuille_dans_la_page(self):
+        self.page.on_wallet_selected("Espèces")
+        self.assertEqual(self.app.wallets.active_name(), "Espèces")
+        self.view.show_summary.assert_called()
+        self.assertEqual(self.view.show_summary.call_args[0][:2], ("Espèces", "500 Ar"))
+        self.view.show_screen.assert_called_with("list")
+
+    def test_enregistrer_en_brouillon_garde_la_liste(self):
+        self.expense()
+        self.page.on_save_draft()
+        self.view.show_screen.assert_called_with("list")
+        self.assertEqual(len(self._page_use_case().pending()), 1)
+
+
+class PageWithRealViewTest(unittest.TestCase):
+    """La vraie vue customtkinter (bibliothèques simulées) branchée sur un vrai stockage SQLite."""
+
+    def test_parcours_depense_puis_versement_par_la_vue(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            dialogs = MagicMock(spec=Dialogs)
+            dialogs.confirm.return_value = True
+            ui.dialogs = dialogs
+            ports = sqlite_ports(folder)
+            app = build_application(ui, ports, folder, "Test")
+            app.start()
+            self.assertIsInstance(ui.transactions_page, TransactionsPageView)
+            ui.categories._new_name.set("bazar")
+            ui.categories._listener.on_add()
+            page = ui.transactions_page
+            self.assertEqual(page.current, "list")
+            self.assertEqual(page._e_budget.get(), "bazar")                      # la liste des budgets est alimentée
+
+            page._e_date.set("02/09/2026"), page._e_amount.set("1 500"), page._e_label.set("riz")
+            page._listener.on_add_expense()
+            self.assertEqual(page.current, "review")
+            self.assertEqual(page._e_amount.get(), "")                           # formulaire vidé
+
+            page._d_date.set("03/09/2026"), page._d_total.set("10 000"), page._d_label.set("Paie")
+            page._d_days.set("10")
+            page._listener.on_add_basket_line()                                  # coût par jour 0 : suggestion 0
+            page._listener.on_add_deposit()
+            page._real.set("")
+            page._listener.on_validate()
+            self.assertEqual(page.current, "list")
+            stored = ports.ledgers.load(ports.registry.load().active_ref.location)
+            self.assertEqual([(t.kind, t.amount) for t in stored.transactions],
+                             [(Kind.EXPENSE, 1500), (Kind.DEPOSIT, 10000)])
+            self.assertEqual(stored.transactions[1].category, DEFAULT_BUDGET)
+        forget_gui_modules()
+
+
+if __name__ == "__main__":
+    unittest.main()

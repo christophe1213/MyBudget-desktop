@@ -32,3 +32,8 @@ def format_day_long(day: dt.date) -> str:
 def format_percent(value: float) -> str:
     """33,3 %"""
     return f"{value:.1f}".replace(".", ",") + " %"
+
+
+def format_month(day: dt.date) -> str:
+    """octobre"""
+    return _MONTHS[day.month - 1]

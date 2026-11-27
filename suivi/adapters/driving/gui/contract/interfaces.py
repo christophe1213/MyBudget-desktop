@@ -13,7 +13,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
-from .dto import AuthForm, AuthMode, ChartData, FlowChartData, PieData, Row, Tab, TransactionForm
+from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FlowChartData, PageFilter, PieData, Row,
+                  Tab, TransactionForm, TransferForm)
 
 
 # ---------------------------------------------------------------- services transverses
@@ -121,6 +122,166 @@ class TransactionsView(ABC):
 
     @abstractmethod
     def get_selected_ids(self) -> list[str]: ...
+
+
+# ---------------------------------------------------------------- page « Transactions »
+class TransactionsPageListener(ABC):
+    """Actions de l'utilisateur sur la page (la navigation entre écrans reste dans la vue)."""
+
+    @abstractmethod
+    def on_wallet_selected(self, name: str) -> None: ...
+
+    @abstractmethod
+    def on_filter_changed(self) -> None: ...
+
+    @abstractmethod
+    def on_operation_selected(self) -> None: ...
+
+    @abstractmethod
+    def on_add_expense(self) -> None: ...
+
+    @abstractmethod
+    def on_deposit_changed(self) -> None: ...
+
+    @abstractmethod
+    def on_add_basket_line(self) -> None: ...
+
+    @abstractmethod
+    def on_add_critical_budgets(self) -> None: ...
+
+    @abstractmethod
+    def on_remove_basket_line(self) -> None: ...
+
+    @abstractmethod
+    def on_add_deposit(self) -> None: ...
+
+    @abstractmethod
+    def on_transfer_changed(self) -> None: ...
+
+    @abstractmethod
+    def on_add_transfer_line(self) -> None: ...
+
+    @abstractmethod
+    def on_remove_transfer_line(self) -> None: ...
+
+    @abstractmethod
+    def on_add_transfer(self) -> None: ...
+
+    @abstractmethod
+    def on_edit_pending(self) -> None: ...
+
+    @abstractmethod
+    def on_remove_pending(self) -> None: ...
+
+    @abstractmethod
+    def on_real_balance_changed(self) -> None: ...
+
+    @abstractmethod
+    def on_adjust(self) -> None: ...
+
+    @abstractmethod
+    def on_save_draft(self) -> None: ...
+
+    @abstractmethod
+    def on_validate(self) -> None: ...
+
+    @abstractmethod
+    def on_validate_anyway(self) -> None: ...
+
+
+class TransactionsPageView(ABC):
+    SCREENS = ("list", "choice", "expense", "deposit", "transfer", "review")
+
+    @abstractmethod
+    def set_listener(self, listener: TransactionsPageListener) -> None: ...
+
+    @abstractmethod
+    def show_screen(self, name: str) -> None: ...
+
+    # ---- barre du portefeuille et cartes
+    @abstractmethod
+    def show_wallets(self, names: Sequence[str], active: str) -> None: ...
+
+    @abstractmethod
+    def show_summary(self, wallet: str, balance_text: str, entries_caption: str, entries_text: str,
+                     exits_caption: str, exits_text: str) -> None: ...
+
+    @abstractmethod
+    def set_budgets(self, names: Sequence[str]) -> None:
+        """Budgets proposés par les formulaires (dépense, versement, transfert)."""
+
+    @abstractmethod
+    def set_filter_budgets(self, names: Sequence[str]) -> None: ...
+
+    @abstractmethod
+    def set_destinations(self, names: Sequence[str]) -> None: ...
+
+    @abstractmethod
+    def set_fee_budgets(self, names: Sequence[str], default: str) -> None: ...
+
+    # ---- écran « liste »
+    @abstractmethod
+    def get_filters(self) -> PageFilter: ...
+
+    @abstractmethod
+    def show_history(self, rows: Sequence[Row]) -> None: ...
+
+    @abstractmethod
+    def get_selected_operation(self) -> Optional[str]: ...
+
+    @abstractmethod
+    def show_operation_detail(self, title: str, rows: Sequence[Row]) -> None: ...
+
+    @abstractmethod
+    def show_draft_banner(self, count: int) -> None: ...
+
+    # ---- formulaires
+    @abstractmethod
+    def get_expense_form(self) -> ExpenseForm: ...
+
+    @abstractmethod
+    def clear_expense_form(self) -> None: ...
+
+    @abstractmethod
+    def get_deposit_form(self) -> DepositForm: ...
+
+    @abstractmethod
+    def clear_deposit_form(self) -> None: ...
+
+    @abstractmethod
+    def show_deposit_basket(self, rows: Sequence[Row], notice: str) -> None: ...
+
+    @abstractmethod
+    def get_deposit_basket_selection(self) -> list[str]: ...
+
+    @abstractmethod
+    def get_transfer_form(self) -> TransferForm: ...
+
+    @abstractmethod
+    def clear_transfer_form(self) -> None: ...
+
+    @abstractmethod
+    def show_transfer_basket(self, rows: Sequence[Row], notice: str, visible: bool) -> None: ...
+
+    @abstractmethod
+    def get_transfer_basket_selection(self) -> list[str]: ...
+
+    # ---- écran « récapitulatif »
+    @abstractmethod
+    def show_pending(self, title: str, rows: Sequence[Row]) -> None: ...
+
+    @abstractmethod
+    def get_pending_selection(self) -> list[str]: ...
+
+    @abstractmethod
+    def get_real_balance_text(self) -> str: ...
+
+    @abstractmethod
+    def clear_real_balance(self) -> None: ...
+
+    @abstractmethod
+    def show_check(self, computed_text: str, message: str, tone: str) -> None:
+        """`tone` : « none » (rien saisi), « ok » (le solde concorde) ou « bad » (écart)."""
 
 
 # ---------------------------------------------------------------- soldes
@@ -497,6 +658,7 @@ class UserInterface(ABC):
     account: Optional[AccountView] = None
     screens: Optional[Screens] = None
     sync: Optional[SyncView] = None   # facultatif : sans lui (ou sans journal), l'onglet reste autonome
+    transactions_page: Optional[TransactionsPageView] = None   # facultatif : page « Transactions » (customtkinter)
 
     @abstractmethod
     def run(self) -> None:

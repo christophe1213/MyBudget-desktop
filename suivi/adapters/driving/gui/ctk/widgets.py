@@ -132,3 +132,6 @@ class Table:
 
     def on_double_click(self, callback: Callable[[], None]) -> None:
         self.tree.bind("<Double-1>", lambda _event: callback())
+
+    def on_select(self, callback: Callable[[], None]) -> None:
+        self.tree.bind("<<TreeviewSelect>>", lambda _event: callback())
