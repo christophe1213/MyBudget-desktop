@@ -25,6 +25,7 @@ class WalletSummary:
     transaction_count: Optional[int]   # None : stockage introuvable ou illisible
     balance: Optional[int]
     display: str = ""                  # emplacement tel qu'on l'affiche (vide : on affiche `location`)
+    initial_balance: Optional[int] = None   # None : stockage introuvable ou illisible
 
 
 @dataclass(frozen=True)

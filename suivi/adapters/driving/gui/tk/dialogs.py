@@ -6,8 +6,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Optional, Sequence
 
-from ..contract.dto import TableSection
+from ..contract.dto import FieldSpec, TableSection
 from ..contract.interfaces import Dialogs
+from ..parsing import field_problem
 
 _ALL = ("Tous les fichiers", "*.*")
 
@@ -34,6 +35,46 @@ class TkDialogs(Dialogs):
     def ask_int(self, title: str, prompt: str, initial: int = 0, minimum: int = 0) -> Optional[int]:
         return simpledialog.askinteger(title, prompt, initialvalue=initial, minvalue=minimum,
                                        parent=self._root)
+
+    def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
+        window = tk.Toplevel(self._root)
+        window.title(title)
+        window.resizable(False, False)
+        window.transient(self._root)
+        result = {"value": None}
+        ttk.Label(window, text=heading, font=("Arial", 11, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
+        variables, entries = [], []
+        for spec in fields:
+            ttk.Label(window, text=spec.label).pack(anchor="w", padx=14, pady=(8, 2))
+            variable = tk.StringVar(value=spec.initial)
+            box = ttk.Entry(window, textvariable=variable, width=40)
+            box.pack(anchor="w", padx=14)
+            variables.append(variable)
+            entries.append(box)
+        error = ttk.Label(window, text="", foreground="#B91C1C")
+        error.pack(anchor="w", padx=14, pady=(4, 0))
+        buttons = ttk.Frame(window)
+        buttons.pack(fill="x", padx=14, pady=10)
+
+        def accept():
+            for spec, variable in zip(fields, variables):
+                problem = field_problem(spec.kind, variable.get())
+                if problem:
+                    error.config(text=f"{spec.label} : {problem}")
+                    return
+            result["value"] = [variable.get() for variable in variables]
+            window.destroy()
+
+        ttk.Button(buttons, text="OK", command=accept).pack(side="right")
+        ttk.Button(buttons, text="Annuler", command=window.destroy).pack(side="right", padx=(0, 8))
+        window.bind("<Return>", lambda _event: accept())
+        window.bind("<Escape>", lambda _event: window.destroy())
+        entries[0].focus_set()
+        entries[0].select_range(0, "end")
+        window.wait_visibility()
+        window.grab_set()
+        self._root.wait_window(window)
+        return result["value"]
 
     def confirm_sections(self, title: str, heading: str, notes: Sequence[str], sections: Sequence[TableSection],
                          confirm_label: str) -> bool:

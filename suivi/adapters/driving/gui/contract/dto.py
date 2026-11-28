@@ -30,6 +30,14 @@ class Row:
 
 
 @dataclass(frozen=True)
+class FieldSpec:
+    """Un champ d'une boîte de saisie à plusieurs champs."""
+    label: str
+    initial: str = ""
+    kind: str = "text"     # "text" (obligatoire) ou "amount" (entier ≥ 0, vide = 0)
+
+
+@dataclass(frozen=True)
 class TableSection:
     """Un tableau à afficher dans une fenêtre de validation (un onglet par section)."""
     title: str

@@ -242,7 +242,11 @@ class ManageWallets(ABC):
     def open(self, name: str) -> None: ...
 
     @abstractmethod
-    def create(self, name: str) -> WalletRef: ...
+    def create(self, name: str, initial_balance: int = 0) -> WalletRef: ...
+
+    @abstractmethod
+    def update(self, name: str, new_name: str, initial_balance: int) -> None:
+        """Modifie un portefeuille : son nom et son solde initial (une seule validation, tout ou rien)."""
 
     @abstractmethod
     def prepare_link(self, path: str) -> str:

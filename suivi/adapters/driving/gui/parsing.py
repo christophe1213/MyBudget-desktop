@@ -26,6 +26,17 @@ def parse_non_negative_int(text: str) -> int:
     return int(t)
 
 
+def field_problem(kind: str, text: str):
+    """Message à afficher dans une boîte de saisie si le champ est invalide, sinon None."""
+    if kind == "amount":
+        try:
+            parse_non_negative_int(text)
+        except InvalidInput as e:
+            return str(e)
+        return None
+    return None if text.strip() else "Ce champ est obligatoire."
+
+
 def parse_date(text: str) -> dt.date:
     for fmt in ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y"):
         try:

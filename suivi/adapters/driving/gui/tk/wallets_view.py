@@ -27,7 +27,7 @@ class TkWalletsView(WalletsView):
         created = {}
         for text, method, pad in [("Ouvrir", "on_open", (0, 6)), ("Nouveau…", "on_new", (0, 6)),
                                   ("Ajouter un fichier existant…", "on_link_file", (0, 6)),
-                                  ("Renommer…", "on_rename", (0, 6)), ("Retirer de la liste", "on_remove", (0, 6)),
+                                  ("Modifier…", "on_edit", (0, 6)), ("Retirer de la liste", "on_remove", (0, 6)),
                                   ("Importer un Excel…", "on_import_file", (0, 6)),
                                   ("Exporter vers Excel…", "on_export", 0)]:
             created[method] = ttk.Button(buttons, text=text, command=lambda m=method: call(self._get, m))

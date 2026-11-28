@@ -13,8 +13,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
-from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FlowChartData, PageFilter, PieData, Row,
-                  Tab, TableSection, TransactionForm, TransferForm)
+from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FieldSpec, FlowChartData, PageFilter,
+                  PieData, Row, Tab, TableSection, TransactionForm, TransferForm)
 
 
 # ---------------------------------------------------------------- services transverses
@@ -36,6 +36,11 @@ class Dialogs(ABC):
 
     @abstractmethod
     def ask_int(self, title: str, prompt: str, initial: int = 0, minimum: int = 0) -> Optional[int]: ...
+
+    @abstractmethod
+    def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
+        """Boîte de saisie à plusieurs champs (nom + solde, ...). Les champs sont validés dans la boîte
+        (obligatoire pour « text », entier pour « amount ») ; retourne les textes saisis, ou None si annulé."""
 
     @abstractmethod
     def ask_open_file(self, title: str, patterns: Sequence[str] = ()) -> Optional[str]:
@@ -485,7 +490,8 @@ class WalletsListener(ABC):
     def on_link_file(self) -> None: ...
 
     @abstractmethod
-    def on_rename(self) -> None: ...
+    def on_edit(self) -> None:
+        """Modifier le portefeuille sélectionné : son nom et son solde initial."""
 
     @abstractmethod
     def on_remove(self) -> None: ...

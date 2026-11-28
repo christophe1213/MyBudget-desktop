@@ -138,7 +138,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 
 **Changer l'ORM ou la base des comptes** (PostgreSQL, autre ORM) : réécrire `sqlmodel_auth/store.py` seulement.
 
-## Les tests (248)
+## Les tests (254)
 
 | Fichier | Ce qu'il prouve |
 |---|---|
@@ -151,6 +151,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_wallet_edit.py` | Création d'un portefeuille avec son solde actuel, modification (nom + solde initial), boîte à plusieurs champs |
 | `test_wallet_files.py` | Lecture tolérante d'un Excel (toutes les lignes invalides signalées), aller-retour export / import, parcours de validation |
 | `test_auth_service.py` | Règles de compte et cas d'usage d'authentification (verrouillage, jeton, expiration, réinitialisation) |
 | `test_auth_adapters.py` | scrypt, SQLModel + SQLite réel, jeton jamais stocké en clair, session locale |

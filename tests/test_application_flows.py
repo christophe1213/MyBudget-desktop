@@ -173,17 +173,19 @@ class FlowTest(unittest.TestCase):
     def test_portefeuilles_creer_changer_renommer_retirer(self):
         self.add_category("bazar")
         wallets = self.listener(self.ui.wallets)
-        self.ui.dialogs.ask_text.return_value = "Banque"
+        self.ui.dialogs.ask_values.return_value = ["Banque", "2 500"]
         wallets.on_new()
         self.assertEqual(self.app.wallets.active_name(), "Banque")
         self.assertEqual(self.stored("banque").categories, [])           # portefeuille vide et séparé
+        self.assertEqual(self.stored("banque").initial_balance, 2500)    # solde saisi à la création
         self.assertEqual(self.ports.registry.catalog.active, "Banque")   # le choix est mémorisé
         self.listener(self.ui.header).on_wallet_selected("Principal")
         self.assertEqual(self.ui.header.show_wallets.call_args[0], (["Principal", "Banque"], "Principal"))
         self.ui.wallets.get_selected_id.return_value = "1"               # « Banque »
-        self.ui.dialogs.ask_text.return_value = "Caisse"
-        wallets.on_rename()
+        self.ui.dialogs.ask_values.return_value = ["Caisse", "3000"]
+        wallets.on_edit()
         self.assertEqual(self.app.wallets.names(), ["Principal", "Caisse"])
+        self.assertEqual(self.stored("banque").initial_balance, 3000)    # solde modifié en même temps que le nom
         wallets.on_remove()
         self.assertEqual(self.app.wallets.names(), ["Principal"])
         self.assertIn("banque", self.ports.ledgers.stored)               # le stockage n'est jamais supprimé

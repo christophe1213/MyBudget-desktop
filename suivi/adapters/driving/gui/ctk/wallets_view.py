@@ -27,7 +27,7 @@ class CtkWalletsView(WalletsView):
         button(buttons, "Ouvrir", lambda: call(self._get, "on_open"), "primary", 100).pack(side="left")
         self._link = None
         for text, method, width in [("Nouveau…", "on_new", 120), ("Ajouter un fichier existant…", "on_link_file", 230),
-                                    ("Renommer…", "on_rename", 130)]:
+                                    ("Modifier…", "on_edit", 130)]:
             created = button(buttons, text, lambda m=method: call(self._get, m), "secondary", width)
             created.pack(side="left", padx=(10, 0))
             if method == "on_link_file":

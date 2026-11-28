@@ -110,7 +110,7 @@ class TkViewsSmokeTest(unittest.TestCase):
         self.assertEqual(sum(t.amount for t in deposits), 1300 * 7 - 6000)
         self.assertTrue(all(t.kind is Kind.DEPOSIT for t in deposits))
 
-        dialogs.ask_text.return_value = "Caisse"              # portefeuilles
+        dialogs.ask_values.return_value = ["Caisse", "0"]     # portefeuilles
         ui.wallets._listener.on_new()
         self.assertEqual(ui.header._wallet.get(), "Caisse")
         ui.header._listener.on_wallet_selected("Principal")

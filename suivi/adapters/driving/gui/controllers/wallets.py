@@ -4,9 +4,10 @@ import os
 
 from .....application.ports.inbound import EventSource, ManageWallets
 from .....application.dto import WalletImportPreview
-from ..contract.dto import Row, Tab, TableSection
+from ..contract.dto import FieldSpec, Row, Tab, TableSection
 from ..contract.interfaces import Dialogs, Navigator, WalletsListener, WalletsView
 from ..formatting import format_ar, format_date
+from ..parsing import parse_non_negative_int
 from .base import Controller
 
 
@@ -63,14 +64,15 @@ class WalletsController(Controller, WalletsListener):
             self._navigator.show_tab(Tab.ENTRY)
 
     def on_new(self) -> None:
-        name = self._dialogs.ask_text("Nouveau portefeuille", "Nom du portefeuille (ex. Banque, Caisse) :")
-        if name is None:
+        values = self._dialogs.ask_values("Nouveau portefeuille", "Nouveau portefeuille", [
+            FieldSpec("Nom du portefeuille (ex. Banque, Caisse)"), FieldSpec("Solde actuel (Ar)", "0", "amount")])
+        if values is None:
             return
         with self.guard("Portefeuilles"):
-            ref = self._wallets.create(name.strip())
+            ref = self._wallets.create(values[0].strip(), parse_non_negative_int(values[1]))
             self._navigator.show_tab(Tab.CATEGORIES)  # à remplir pour ce portefeuille
             self._dialogs.info("Portefeuille créé",
-                               f"Portefeuille « {ref.name} » créé ({ref.location}).\n"
+                               f"Portefeuille « {ref.name} » créé.\n"
                                "Ajoutez ses catégories dans l'onglet « Catégories ».")
 
     def on_link_file(self) -> None:
@@ -85,15 +87,23 @@ class WalletsController(Controller, WalletsListener):
                 return
             self._wallets.link(name.strip(), location)
 
-    def on_rename(self) -> None:
+    def on_edit(self) -> None:
         old = self._selected_name()
         if old is None:
             return
-        new = self._dialogs.ask_text("Renommer", f"Nouveau nom pour « {old} » :", old)
-        if new is None or new.strip() == old:
+        current = next(s.initial_balance for s in self._wallets.summaries() if s.name == old)
+        if current is None:
+            self._dialogs.warning("Portefeuilles", f"Le stockage de « {old} » est introuvable : "
+                                                   "il ne peut pas être modifié.")
+            return
+        values = self._dialogs.ask_values("Modifier le portefeuille", f"Modifier « {old} »", [
+            FieldSpec("Nom", old), FieldSpec("Solde initial (Ar)", str(current), "amount")])
+        if values is None:
             return
         with self.guard("Portefeuilles"):
-            self._wallets.rename(old, new.strip())
+            new, amount = values[0].strip(), parse_non_negative_int(values[1])
+            if (new, amount) != (old, current):
+                self._wallets.update(old, new, amount)
 
     def on_remove(self) -> None:
         name = self._selected_name()

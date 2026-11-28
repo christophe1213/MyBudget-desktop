@@ -8,8 +8,9 @@ from typing import Optional, Sequence
 
 import customtkinter as ctk
 
-from ..contract.dto import TableSection
+from ..contract.dto import FieldSpec, TableSection
 from ..contract.interfaces import Dialogs
+from ..parsing import field_problem
 from . import theme as t
 from .widgets import Column, Table, button, entry, label
 
@@ -49,6 +50,39 @@ class CtkDialogs(Dialogs):
 
         text = self._input(title, prompt, str(initial), validate)
         return None if text is None else int(text.replace(" ", ""))
+
+    def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
+        win, result = self._window(title, 460), {"value": None}
+        texts = self._header(win, "confirm", heading)
+        variables, entries = [], []
+        for spec in fields:
+            label(texts, spec.label, "body", wraplength=360).pack(anchor="w", pady=(8, 2))
+            variable = tk.StringVar(value=spec.initial)
+            box = entry(texts, variable, width=340)
+            box.pack(anchor="w")
+            variables.append(variable)
+            entries.append(box)
+        error = label(texts, "", "muted", color=t.RED)
+        error.pack(anchor="w", pady=(4, 0))
+        buttons = ctk.CTkFrame(win, fg_color="transparent")
+        buttons.pack(fill="x", padx=24, pady=(14, 20))
+
+        def accept():
+            for spec, variable in zip(fields, variables):
+                problem = field_problem(spec.kind, variable.get())
+                if problem:
+                    error.configure(text=f"{spec.label} : {problem}")
+                    return
+            result["value"] = [variable.get() for variable in variables]
+            win.destroy()
+
+        button(buttons, "OK", accept, "primary", width=110).pack(side="right")
+        button(buttons, "Annuler", win.destroy, "secondary", width=110).pack(side="right", padx=(0, 10))
+        win.bind("<Return>", lambda _e: accept())
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.after(150, lambda: (entries[0].focus_set(), entries[0].select_range(0, "end")))
+        self._run(win, 460)
+        return result["value"]
 
     # ---- fichiers (boîtes natives du système) -------------------------------------------------------
     def ask_open_file(self, title: str, patterns: Sequence[str] = ()) -> Optional[str]:

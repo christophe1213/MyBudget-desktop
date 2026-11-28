@@ -51,7 +51,7 @@ class WalletsUseCase(ManageWallets):
                 result.append(WalletSummary(ref.name, ref.location, active, None, None, shown))
             else:
                 result.append(WalletSummary(ref.name, ref.location, active, len(ledger.transactions),
-                                            self._balances.total(ledger), shown))
+                                            self._balances.total(ledger), shown, ledger.initial_balance))
         return result
 
     def _read(self, location: str):
@@ -76,11 +76,12 @@ class WalletsUseCase(ManageWallets):
         if name != self._catalog.active:
             self._switch(self._catalog.activated(name))
 
-    def create(self, name: str) -> WalletRef:
+    def create(self, name: str, initial_balance: int = 0) -> WalletRef:
         name = name.strip()
         self._catalog.check_name(name)
+        self._check_balance(initial_balance)
         location = self._locations.suggest_location(name, [w.location for w in self._catalog.wallets])
-        self._ledgers.save(location, Ledger())
+        self._ledgers.save(location, Ledger(initial_balance=initial_balance))
         ref = WalletRef(name, location)
         self._switch(self._catalog.with_wallet(ref, make_active=True))
         return ref
@@ -102,6 +103,28 @@ class WalletsUseCase(ManageWallets):
     def rename(self, old: str, new: str) -> None:
         self._catalog = self._catalog.renamed(old, new.strip())
         self._persist_and_notify()
+
+    def update(self, name: str, new_name: str, initial_balance: int) -> None:
+        new_name = new_name.strip()
+        self._check_balance(initial_balance)
+        ref = self._catalog.find(name)
+        catalog = self._catalog.renamed(name, new_name) if new_name != name else self._catalog   # valide le nom d'abord
+        if ref.name == self._catalog.active:
+            self._session.apply(lambda ledger: ledger.set_initial_balance(initial_balance))
+        else:
+            if not self._ledgers.exists(ref.location):
+                raise DomainError(f"Le stockage du portefeuille « {name} » est introuvable.")
+            ledger = self._ledgers.load(ref.location)
+            if ledger.initial_balance != initial_balance:
+                ledger.set_initial_balance(initial_balance)
+                self._ledgers.save(ref.location, ledger)
+        self._catalog = catalog
+        self._persist_and_notify()
+
+    @staticmethod
+    def _check_balance(amount: int) -> None:
+        if amount < 0:
+            raise DomainError("Le solde d'un portefeuille ne peut pas être négatif.")
 
     def remove(self, name: str) -> None:
         remaining = self._catalog.without(name)
