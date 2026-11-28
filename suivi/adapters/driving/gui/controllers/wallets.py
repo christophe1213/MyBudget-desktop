@@ -54,6 +54,10 @@ class WalletsController(Controller, WalletsListener):
             return None
         return self._names[int(selected)]
 
+    def _show_transactions(self) -> None:
+        """Là où on enregistre des transactions : la page « Transactions », ou « Saisie » (interface classique)."""
+        self._navigator.show_tab(Tab.TRANSACTIONS if self._navigator.has_tab(Tab.TRANSACTIONS) else Tab.ENTRY)
+
     # ---- actions ------------------------------------------------------------------------------------
     def on_open(self, interactive: bool = True) -> None:
         name = self._selected_name(interactive)
@@ -61,7 +65,7 @@ class WalletsController(Controller, WalletsListener):
             return
         with self.guard("Portefeuille illisible"):
             self._wallets.open(name)
-            self._navigator.show_tab(Tab.ENTRY)
+            self._show_transactions()
 
     def on_new(self) -> None:
         values = self._dialogs.ask_values("Nouveau portefeuille", "Nouveau portefeuille", [
@@ -140,7 +144,7 @@ class WalletsController(Controller, WalletsListener):
             if name is None:
                 return
             ref = self._wallets.import_wallet(path, name.strip())
-            self._navigator.show_tab(Tab.ENTRY)
+            self._show_transactions()
             self._dialogs.info("Portefeuille créé",
                                f"Portefeuille « {ref.name} » créé : {len(preview.transactions)} transaction(s), "
                                f"{len(preview.categories)} catégorie(s).")

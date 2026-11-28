@@ -110,10 +110,16 @@ seule la palette change.
 
 ## Page « Transactions »
 
-Onglet placé juste après « Saisie » (interface customtkinter seulement). Cinq écrans : **liste** (cartes solde / entrées /
+Onglet placé juste après le tableau de bord (interface customtkinter ; il **remplace l'ancien onglet « Saisie »**, que
+l'interface classique tkinter garde). Cinq écrans : **liste** (cartes solde / entrées /
 sorties du mois, filtres, historique, détail d'un versement), **choix** de l'opération, **dépense**, **versement**
 (panier de budgets : suggestion = coût par jour × jours − reste), **transfert** (vers un autre portefeuille, avec frais,
 éventuellement budget par budget) et **récapitulatif** (vérification du solde réel, ajustement).
+
+Le récapitulatif a trois boutons directs, **− Dépense**, **+ Versement** et **⇄ Transfert**. Dans un transfert « par
+budget », chaque ligne choisit un **budget source** (portefeuille ouvert) ET un **budget récepteur** (portefeuille
+destinataire ; présélectionné : le budget du même nom, sinon « Budget par défaut »). Une opération déjà enregistrée se
+supprime depuis la liste (« Supprimer la ligne sélectionnée »).
 
 Chaque opération est d'abord ajoutée à un **brouillon** (en mémoire, un par portefeuille) ; « Valider et enregistrer »
 l'écrit. Un transfert écrit les deux portefeuilles : si une écriture échoue, l'autre est remis comme avant. Le reste non
@@ -144,7 +150,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 
 **Changer l'ORM ou la base des comptes** (PostgreSQL, autre ORM) : réécrire `sqlmodel_auth/store.py` seulement.
 
-## Les tests (274)
+## Les tests (284)
 
 | Fichier | Ce qu'il prouve |
 |---|---|
@@ -157,6 +163,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_transfer_receiver.py` | Budget récepteur d'un transfert, suppression d'une opération enregistrée, navigation sans l'onglet Saisie |
 | `test_category_openings.py` | Solde de départ par catégorie : domaine, soldes, budget, Excel, SQLite, synchronisation, écran Catégories |
 | `test_wallet_edit.py` | Création d'un portefeuille avec son solde actuel, modification (nom + solde initial), boîte à plusieurs champs |
 | `test_wallet_files.py` | Lecture tolérante d'un Excel (toutes les lignes invalides signalées), aller-retour export / import, parcours de validation |

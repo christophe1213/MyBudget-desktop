@@ -71,8 +71,13 @@ class TransactionsPageUseCase(ManageTransactionsPage):
     def critical_basket(self, days: int) -> list[BasketLine]:
         return ops.critical_basket(self._session.ledger, days)
 
-    def transfer_line(self, wallet: str, category: str, amount: Optional[int] = None) -> TransferLine:
-        """Le budget destinataire porte le même nom que la source s'il existe dans l'autre portefeuille,
+    def destination_budgets(self, wallet: str) -> list[str]:
+        other = self._other_ledger(wallet)
+        return [DEFAULT_BUDGET] + [c for c in other.categories if c != DEFAULT_BUDGET]
+
+    def transfer_line(self, wallet: str, category: str, amount: Optional[int] = None,
+                      target: Optional[str] = None) -> TransferLine:
+        """Sans `target`, le budget récepteur porte le même nom que la source s'il existe dans l'autre portefeuille,
         sinon c'est le budget par défaut. Sans montant : tout le reste du budget source."""
         remaining = ops.category_remaining(self._session.ledger)
         if category not in remaining:
@@ -81,8 +86,17 @@ class TransactionsPageUseCase(ManageTransactionsPage):
             amount = remaining[category]
             if amount <= 0:
                 raise DomainError(f"Le budget « {category} » est vide : saisissez un montant.")
-        target = category if category in self._other_ledger(wallet).categories else DEFAULT_BUDGET
+        other = self._other_ledger(wallet)
+        if target is None:
+            target = category if category in other.categories else DEFAULT_BUDGET
+        elif target != DEFAULT_BUDGET and target not in other.categories:
+            raise DomainError(f"Le budget « {target} » n'existe pas dans le portefeuille « {wallet} ».")
         return TransferLine(category, target, amount)
+
+    def remove_saved(self, ids: list[int]) -> None:
+        if not ids:
+            raise DomainError("Sélectionnez d'abord une opération.")
+        self._session.apply(lambda ledger: ledger.remove_transactions(ids))
 
     # ---- brouillon ------------------------------------------------------------------------------------------
     def _draft(self) -> list[PendingLine]:

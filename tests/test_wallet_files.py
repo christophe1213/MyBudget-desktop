@@ -144,7 +144,7 @@ class WalletImportExportFlowTest(unittest.TestCase):
         self.assertEqual(self.app.wallets.active_name(), "Caisse")
         location = self.ports.registry.catalog.find("Caisse").location
         self.assertEqual(len(self.ports.ledgers.stored[location].transactions), 3)
-        self.ui.navigator.show_tab.assert_called_with(Tab.ENTRY)
+        self.ui.navigator.show_tab.assert_called_with(Tab.TRANSACTIONS)
 
     def test_rien_n_est_cree_si_l_utilisateur_refuse_la_validation(self):
         self.ui.dialogs.confirm_sections.return_value = False

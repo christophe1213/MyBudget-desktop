@@ -18,13 +18,11 @@ from .header_view import CtkHeaderView
 from .report_view import CtkReportView
 from .sync_view import CtkSyncView
 from .transactions_page_view import CtkTransactionsPageView
-from .transactions_view import CtkTransactionsView
 from .wallets_view import CtkWalletsView
 from .widgets import apply_table_style, label
 
 _PAGES = {
     Tab.DASHBOARD: ("Tableau de bord", "Où en sont vos budgets et comment l'argent circule"),
-    Tab.ENTRY: ("Saisie", "Enregistrez vos dépôts et vos dépenses"),
     Tab.TRANSACTIONS: ("Transactions", "Dépenses, versements et transferts de chaque portefeuille"),
     Tab.BALANCES: ("Solde par date", "Évolution de votre solde jour après jour"),
     Tab.CATEGORY_DETAILS: ("Détail par catégorie", "Dépôts, dépenses et solde de chaque catégorie"),
@@ -42,6 +40,9 @@ class CtkNavigator(Navigator):
 
     def __init__(self, pages: dict, buttons: dict):
         self._pages, self._buttons = pages, buttons
+
+    def has_tab(self, tab: Tab) -> bool:
+        return tab in self._pages
 
     def show_tab(self, tab: Tab) -> None:
         for other, page in self._pages.items():
@@ -127,7 +128,7 @@ class CtkUserInterface(UserInterface):
         self.navigator = CtkNavigator(pages, buttons)
         self.header = CtkHeaderView(self.root, header_frame)
         self.dashboard = CtkDashboardView(bodies[Tab.DASHBOARD])
-        self.transactions = CtkTransactionsView(bodies[Tab.ENTRY])
+        self.transactions = None   # l'onglet « Saisie » est remplacé par la page « Transactions »
         self.transactions_page = CtkTransactionsPageView(bodies[Tab.TRANSACTIONS])   # branchée par bootstrap.py
         self.balances = CtkBalanceView(bodies[Tab.BALANCES])
         self.category_details = CtkCategoryDetailView(bodies[Tab.CATEGORY_DETAILS])

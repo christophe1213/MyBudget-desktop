@@ -76,7 +76,18 @@ class ManageTransactionsPage(ABC):
     def critical_basket(self, days: int) -> list[BasketLine]: ...
 
     @abstractmethod
-    def transfer_line(self, wallet: str, category: str, amount: Optional[int] = None) -> TransferLine: ...
+    def destination_budgets(self, wallet: str) -> list[str]:
+        """Budgets du portefeuille destinataire (le budget par défaut en premier) : les budgets récepteurs possibles."""
+
+    @abstractmethod
+    def transfer_line(self, wallet: str, category: str, amount: Optional[int] = None,
+                      target: Optional[str] = None) -> TransferLine:
+        """Ligne de transfert : sort de `category`, entre dans le budget `target` du portefeuille destinataire
+        (absent : le budget du même nom s'il existe, sinon le budget par défaut)."""
+
+    @abstractmethod
+    def remove_saved(self, ids: list[int]) -> None:
+        """Supprime des transactions déjà enregistrées (les identifiants viennent de `history`)."""
 
     # ---- brouillon -----------------------------------------------------------------------------------------
     @abstractmethod

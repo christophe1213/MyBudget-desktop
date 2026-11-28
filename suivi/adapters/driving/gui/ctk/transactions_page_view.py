@@ -29,7 +29,7 @@ _DETAIL_COLUMNS = (Column("budget", "Budget", 300), Column("share", "Part", 100,
 _DEPOSIT_COLUMNS = (Column("budget", "Budget", 200), Column("cost", "Coût / jour", 120, "e"),
                     Column("rest", "Reste", 120, "e"), Column("days", "Jours", 80, "e"),
                     Column("pay", "À verser", 130, "e"))
-_TRANSFER_COLUMNS = (Column("source", "Budget source", 200), Column("target", "Budget destinataire", 200),
+_TRANSFER_COLUMNS = (Column("source", "Budget source", 200), Column("target", "Budget récepteur", 200),
                      Column("amount", "Montant", 130, "e"))
 _PENDING_COLUMNS = (Column("date", "Date", 100), Column("type", "Type", 90), Column("budget", "Budget", 160),
                     Column("label", "Libellé", 190), Column("amount", "Montant", 110, "e"))
@@ -127,6 +127,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._d_budget, self._d_days, self._d_amount = var(), var(value="30"), var()
         self._t_date, self._t_amount, self._t_target, self._t_fee = var(value=today), var(), var(), var()
         self._t_fee_budget, self._t_mode, self._t_source, self._t_line = var(), var(value="Non"), var(), var()
+        self._t_receiver = var()
         self._real = var()
         for variable in (self._f_kind, self._f_budget, self._f_start, self._f_end, self._f_text):
             variable.trace_add("write", lambda *_: call(self._get, "on_filter_changed"))
@@ -134,6 +135,8 @@ class CtkTransactionsPageView(TransactionsPageView):
             variable.trace_add("write", lambda *_: call(self._get, "on_deposit_changed"))
         for variable in (self._t_amount, self._t_target, self._t_mode):
             variable.trace_add("write", lambda *_: call(self._get, "on_transfer_changed"))
+        for variable in (self._t_target, self._t_source):
+            variable.trace_add("write", lambda *_: call(self._get, "on_transfer_route_changed"))
         self._real.trace_add("write", lambda *_: call(self._get, "on_real_balance_changed"))
 
         self._build_wallet_bar(parent)
@@ -220,6 +223,11 @@ class CtkTransactionsPageView(TransactionsPageView):
     def set_fee_budgets(self, names: Sequence[str], default: str) -> None:
         self._set_choices(self._t_fee_combo, self._t_fee_budget, names, default)
 
+    def set_receiver_budgets(self, names: Sequence[str], preferred: str) -> None:
+        names = list(names)
+        self._t_receiver_combo.configure(values=names)
+        self._t_receiver.set(preferred if preferred in names else (names[0] if names else ""))
+
     # ---- écran 1 : liste des transactions --------------------------------------------------------------------------
     def _build_list(self, screen) -> None:
         self._list_subtitle = _screen_header(screen, "Transactions", "", ("+ Nouvelle transaction",
@@ -254,6 +262,8 @@ class CtkTransactionsPageView(TransactionsPageView):
         inner = ctk.CTkFrame(detail, fg_color="transparent")
         inner.pack(fill="x", padx=12, pady=(0, 12))
         self._detail = Table(inner, _DETAIL_COLUMNS, height=4)
+        button(screen, "Supprimer la ligne sélectionnée", self._act("on_remove_operation"), "danger", 230).pack(
+            anchor="w", pady=(10, 0))
 
     def _keep(self, attribute: str, widget):
         setattr(self, attribute, widget)
@@ -388,8 +398,10 @@ class CtkTransactionsPageView(TransactionsPageView):
         actions = ctk.CTkFrame(self._transfer_box, fg_color="transparent")
         actions.pack(fill="x", padx=20, pady=(0, 12))
         for caption, build in (("Budget source", lambda p: self._keep("_t_source_combo",
-                                                                      combo(p, self._t_source, 230))),
-                               ("Montant (vide = tout le reste)", lambda p: entry(p, self._t_line, 200))):
+                                                                      combo(p, self._t_source, 200))),
+                               ("Budget récepteur", lambda p: self._keep("_t_receiver_combo",
+                                                                         combo(p, self._t_receiver, 200))),
+                               ("Montant (vide = tout le reste)", lambda p: entry(p, self._t_line, 170))):
             holder = field(actions, caption)
             holder.pack(side="left", padx=(0, 10))
             build(holder).pack(anchor="w")
@@ -404,7 +416,7 @@ class CtkTransactionsPageView(TransactionsPageView):
     def get_transfer_form(self) -> TransferForm:
         return TransferForm(self._t_date.get(), self._t_amount.get(), self._t_target.get(), self._t_fee.get(),
                             self._t_fee_budget.get(), self._t_mode.get() == BY_BUDGET, self._t_source.get(),
-                            self._t_line.get())
+                            self._t_line.get(), self._t_receiver.get())
 
     def clear_transfer_form(self) -> None:
         self._t_amount.set("")
@@ -444,7 +456,9 @@ class CtkTransactionsPageView(TransactionsPageView):
         head.pack(fill="x", pady=(0, 8))
         self._pending_title = label(head, "", "heading")
         self._pending_title.pack(side="left")
-        button(head, "+ Nouvelle transaction", self._go("choice"), "secondary", 200).pack(side="right")
+        for caption, target, width in (("⇄ Transfert", "transfer", 140), ("+ Versement", "deposit", 140),
+                                       ("− Dépense", "expense", 130)):
+            button(head, caption, self._go(target), "secondary", width).pack(side="right", padx=(8, 0))
         self._pending = Table(left, _PENDING_COLUMNS, height=5)
         buttons = ctk.CTkFrame(left, fg_color="transparent")
         buttons.pack(fill="x", pady=(8, 0))

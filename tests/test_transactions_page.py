@@ -1,4 +1,4 @@
-"""Page « Transactions » (customtkinter) : l'onglet existe, « Saisie » est conservée, les écrans s'enchaînent.
+"""Page « Transactions » (customtkinter) : elle remplace l'onglet « Saisie », les écrans s'enchaînent.
 Les bibliothèques graphiques sont simulées (comme dans test_tk_views_smoke) : aucune fenêtre."""
 import importlib
 import sys
@@ -15,16 +15,18 @@ def build(interface: str):
 
 
 class TransactionsPageTest(unittest.TestCase):
-    def test_onglet_apres_saisie_et_saisie_conservee(self):
+    def test_la_page_transactions_remplace_l_onglet_saisie(self):
         with patch.dict(sys.modules, fake_gui_modules()):
             forget_gui_modules()
             module, ui = build("ctk")
             order = list(module._PAGES)
-            self.assertIn(Tab.ENTRY, order)                                        # « Saisie » est toujours là
-            self.assertEqual(order.index(Tab.TRANSACTIONS), order.index(Tab.ENTRY) + 1)
+            self.assertNotIn(Tab.ENTRY, order)                                     # plus d'onglet « Saisie »
+            self.assertEqual(order[1], Tab.TRANSACTIONS)                           # « Transactions » juste après le tableau de bord
             self.assertEqual(module._PAGES[Tab.TRANSACTIONS][0], "Transactions")
+            self.assertIsNone(ui.transactions)
+            self.assertTrue(ui.navigator.has_tab(Tab.TRANSACTIONS))
+            self.assertFalse(ui.navigator.has_tab(Tab.ENTRY))
             ui.navigator.show_tab(Tab.TRANSACTIONS)
-            ui.navigator.show_tab(Tab.ENTRY)
         forget_gui_modules()
 
     def test_navigation_entre_les_ecrans(self):
@@ -49,6 +51,9 @@ class TransactionsPageTest(unittest.TestCase):
             forget_gui_modules()
             _module, ui = build("tk")
             self.assertIsNone(ui.transactions_page)
+            self.assertIsNotNone(ui.transactions)                     # l'interface classique garde « Saisie »
+            self.assertTrue(ui.navigator.has_tab(Tab.ENTRY))
+            self.assertFalse(ui.navigator.has_tab(Tab.TRANSACTIONS))
         forget_gui_modules()
 
 

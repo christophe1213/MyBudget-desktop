@@ -150,3 +150,4 @@ class TransferForm:
     by_budget: bool
     source_budget: str
     line_amount: str    # montant de la ligne à ajouter au panier (vide = tout le reste du budget)
+    target_budget: str = ""   # budget RÉCEPTEUR de la ligne, dans le portefeuille destinataire (vide = automatique)

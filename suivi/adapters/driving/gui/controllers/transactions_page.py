@@ -51,6 +51,7 @@ class TransactionsPageController(Controller, TransactionsPageListener):
         self._view.set_filter_budgets([ALL] + categories)
         self._view.set_destinations(self._page.destinations())
         self._view.set_fee_budgets([default] + [c for c in categories if c != default], default)
+        self._show_receiver_budgets()
         self._show_history()
         self._show_pending()
         self._show_baskets()
@@ -155,6 +156,17 @@ class TransactionsPageController(Controller, TransactionsPageListener):
                 pass
         self._view.show_transfer_basket(rows, notice, transfer.by_budget)
 
+    def _show_receiver_budgets(self) -> None:
+        """Budgets récepteurs = ceux du portefeuille destinataire ; on présélectionne celui du même nom que la
+        source, sinon le budget par défaut (l'utilisateur peut choisir un autre avant d'ajouter la ligne)."""
+        form = self._view.get_transfer_form()
+        try:
+            choices = self._page.destination_budgets(form.target) if form.target else []
+        except DomainError:
+            choices = []
+        preferred = form.source_budget if form.source_budget in choices else self._page.default_budget()
+        self._view.set_receiver_budgets(choices, preferred)
+
     # ---- sélection du portefeuille, filtres, détail ---------------------------------------------------------
     def on_wallet_selected(self, name: str) -> None:
         if name == self._wallets.active_name():
@@ -168,6 +180,19 @@ class TransactionsPageController(Controller, TransactionsPageListener):
 
     def on_operation_selected(self) -> None:
         self._show_detail()
+
+    def on_remove_operation(self) -> None:
+        selected = self._view.get_selected_operation()
+        if selected is None or not selected.isdigit() or int(selected) >= len(self._operations):
+            self._dialogs.info("Supprimer", "Sélectionnez d'abord une ligne de l'historique.")
+            return
+        op = self._operations[int(selected)]
+        if not self._dialogs.confirm("Supprimer", f"Supprimer définitivement {op.title.lower()} du "
+                                                  f"{format_date(op.date)} « {op.label} » "
+                                                  f"({format_ar(op.total)}, {len(op.ids)} ligne(s)) ?"):
+            return
+        with self.guard("Suppression impossible"):
+            self._page.remove_saved(list(op.ids))
 
     # ---- dépense ----------------------------------------------------------------------------------------------
     def on_add_expense(self) -> None:
@@ -233,11 +258,15 @@ class TransactionsPageController(Controller, TransactionsPageListener):
     def on_transfer_changed(self) -> None:
         self._show_baskets()
 
+    def on_transfer_route_changed(self) -> None:
+        self._show_receiver_budgets()
+
     def on_add_transfer_line(self) -> None:
         with self.guard("Saisie invalide"):
             form = self._view.get_transfer_form()
             amount = parse_amount(form.line_amount) if form.line_amount.strip() else None
-            self._put_transfer_line(self._page.transfer_line(form.target, form.source_budget.strip(), amount))
+            self._put_transfer_line(self._page.transfer_line(form.target, form.source_budget.strip(), amount,
+                                                            form.target_budget.strip() or None))
             self._show_baskets()
 
     def on_remove_transfer_line(self) -> None:

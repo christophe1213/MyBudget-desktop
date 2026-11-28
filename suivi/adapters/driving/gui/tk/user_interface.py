@@ -28,6 +28,9 @@ class TkNavigator(Navigator):
     def __init__(self, notebook: ttk.Notebook, frames: dict):
         self._notebook, self._frames = notebook, frames
 
+    def has_tab(self, tab: Tab) -> bool:
+        return tab in self._frames
+
     def show_tab(self, tab: Tab) -> None:
         self._notebook.select(self._frames[tab])
 

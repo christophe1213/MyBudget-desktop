@@ -60,6 +60,10 @@ class Navigator(ABC):
     @abstractmethod
     def show_tab(self, tab: Tab) -> None: ...
 
+    @abstractmethod
+    def has_tab(self, tab: Tab) -> bool:
+        """Cette interface a-t-elle cet onglet ? (l'interface classique n'a pas la page « Transactions »)."""
+
 
 # ---------------------------------------------------------------- en-tête
 class HeaderListener(ABC):
@@ -149,6 +153,10 @@ class TransactionsPageListener(ABC):
     def on_operation_selected(self) -> None: ...
 
     @abstractmethod
+    def on_remove_operation(self) -> None:
+        """Supprimer l'opération enregistrée sélectionnée dans l'historique."""
+
+    @abstractmethod
     def on_add_expense(self) -> None: ...
 
     @abstractmethod
@@ -168,6 +176,10 @@ class TransactionsPageListener(ABC):
 
     @abstractmethod
     def on_transfer_changed(self) -> None: ...
+
+    @abstractmethod
+    def on_transfer_route_changed(self) -> None:
+        """Le portefeuille destinataire ou le budget source a changé : la liste des budgets récepteurs aussi."""
 
     @abstractmethod
     def on_add_transfer_line(self) -> None: ...
@@ -229,6 +241,11 @@ class TransactionsPageView(ABC):
 
     @abstractmethod
     def set_fee_budgets(self, names: Sequence[str], default: str) -> None: ...
+
+    @abstractmethod
+    def set_receiver_budgets(self, names: Sequence[str], preferred: str) -> None:
+        """Budgets du portefeuille destinataire parmi lesquels choisir le budget récepteur ; `preferred` est
+        présélectionné (s'il y figure)."""
 
     # ---- écran « liste »
     @abstractmethod
@@ -674,7 +691,7 @@ class UserInterface(ABC):
     """
     header: HeaderView
     dashboard: DashboardView
-    transactions: TransactionsView
+    transactions: Optional[TransactionsView]   # onglet « Saisie » : absent de l'interface principale (page Transactions)
     balances: BalanceView
     category_details: CategoryDetailView
     categories: CategoryManagerView

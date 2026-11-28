@@ -115,7 +115,6 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
     controllers: list[Controller] = [
         HeaderController(events, d, ui.header, ledger, wallets, app_title),
         DashboardController(events, d, ui.dashboard, dashboard),
-        TransactionsController(events, d, ui.transactions, nav, transactions),
         BalanceController(events, d, ui.balances, queries),
         CategoryDetailController(events, d, ui.category_details, queries),
         CategoriesController(events, d, ui.categories, categories),
@@ -124,6 +123,8 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
         AnalysisController(events, d, ui.analysis, analysis, categories),
         WalletsController(events, d, ui.wallets, wallets, nav, export_dir),
     ]
+    if ui.transactions is not None:   # onglet « Saisie » (interface classique ; l'interface principale a la page Transactions)
+        controllers.insert(2, TransactionsController(events, d, ui.transactions, nav, transactions))
     # page « Transactions » (facultative : seulement si l'interface en fournit une vue)
     page_view = getattr(ui, "transactions_page", None)
     if isinstance(page_view, TransactionsPageView):

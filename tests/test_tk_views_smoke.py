@@ -82,10 +82,24 @@ class TkViewsSmokeTest(unittest.TestCase):
         self.assertEqual(ui.categories._new_name.get(), "")
 
         def add(date, category, kind, label, amount):
-            t = ui.transactions
-            t._date.set(date), t._category.set(category), t._kind.set(kind)
-            t._label.set(label), t._amount.set(amount)
-            t._listener.on_add()
+            if ui.transactions is not None:                    # interface classique : onglet « Saisie »
+                t = ui.transactions
+                t._date.set(date), t._category.set(category), t._kind.set(kind)
+                t._label.set(label), t._amount.set(amount)
+                t._listener.on_add()
+                return
+            page = ui.transactions_page                        # interface principale : page « Transactions »
+            if kind == "dépôt":
+                page._d_date.set(date), page._d_total.set(amount), page._d_label.set(label)
+                page._d_budget.set(category), page._d_days.set("1"), page._d_amount.set(amount)
+                page._listener.on_add_basket_line()
+                page._listener.on_add_deposit()
+            else:
+                page._e_date.set(date), page._e_amount.set(amount), page._e_budget.set(category)
+                page._e_label.set(label)
+                page._listener.on_add_expense()
+            if page._listener._page.pending():
+                page._listener.on_validate()                   # enregistre le brouillon
 
         add("01/09/2026", "bazar", "dépôt", "", "10 000 Ar")
         for day, amount in [("01/09/2026", "3 000"), ("02/09/2026", "0"), ("03/09/2026", "1 000")]:
