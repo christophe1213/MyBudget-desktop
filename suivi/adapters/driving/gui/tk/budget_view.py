@@ -15,6 +15,7 @@ class TkBudgetView(BudgetView):
         self._listener: Optional[BudgetListener] = None
         self._start = tk.StringVar()
         self._end = tk.StringVar()
+        self._source = tk.StringVar()
 
         top = ttk.LabelFrame(parent, text="Période à budgétiser", padding=10)
         top.pack(fill="x")
@@ -50,6 +51,26 @@ class TkBudgetView(BudgetView):
                        "(double-clic sur une ligne) ; 0 = aucun dépôt pour cette catégorie. "
                        "Les dépôts sont datés du premier jour de la période.").pack(anchor="w", pady=(6, 0))
 
+        # ---- transfert : un autre portefeuille finance les montants retenus
+        box = ttk.LabelFrame(parent, text="Transférer depuis un autre portefeuille", padding=10)
+        box.pack(fill="x", pady=(10, 0))
+        row = ttk.Frame(box)
+        row.pack(fill="x")
+        ttk.Label(row, text="Portefeuille source").pack(side="left")
+        self._source_combo = ttk.Combobox(row, textvariable=self._source, state="readonly", width=28)
+        self._source_combo.pack(side="left", padx=8)
+        self._source.trace_add("write", lambda *_: call(self._get, "on_transfer_source_changed"))
+        self._transfer_table = Table(box, [Column("budget", "Budget", 150),
+                                           Column("amount", "Montant à transférer", 150, "e"),
+                                           Column("source", "Budget source", 200)])
+        actions = ttk.Frame(box)
+        actions.pack(fill="x", pady=(6, 0))
+        ttk.Button(actions, text="Changer le budget source…",
+                   command=lambda: call(self._get, "on_change_source_budget")).pack(side="left")
+        ttk.Button(actions, text="Transférer", command=lambda: call(self._get, "on_transfer")).pack(side="right")
+        self._transfer_notice = ttk.Label(box, text="", foreground="#555", wraplength=860, justify="left")
+        self._transfer_notice.pack(anchor="w", pady=(6, 0))
+
     def _get(self):
         return self._listener
 
@@ -78,3 +99,18 @@ class TkBudgetView(BudgetView):
 
     def get_selected_id(self) -> Optional[str]:
         return self._table.selected_id()
+
+    def set_transfer_sources(self, names: Sequence[str], selected: str) -> None:
+        names = list(names)
+        self._source_combo.config(values=names)
+        self._source.set(selected if selected in names else (names[0] if names else ""))
+
+    def get_transfer_source(self) -> str:
+        return self._source.get()
+
+    def show_transfer(self, rows: Sequence[Row], notice: str) -> None:
+        self._transfer_table.show(rows)
+        self._transfer_notice.config(text=notice)
+
+    def get_transfer_selection(self) -> list[str]:
+        return self._transfer_table.selected_ids()

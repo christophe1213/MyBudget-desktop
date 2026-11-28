@@ -12,7 +12,7 @@ from ..contract.dto import FieldSpec, TableSection
 from ..contract.interfaces import Dialogs
 from ..parsing import field_problem
 from . import theme as t
-from .widgets import Column, Table, button, entry, label
+from .widgets import Column, Table, button, combo, entry, label
 
 # type : (couleur, pictogramme)
 _KINDS = {"info": (t.BLUE, "i"), "warning": (t.AMBER, "!"), "error": (t.RED, "×"), "confirm": (t.GREEN, "?")}
@@ -50,6 +50,25 @@ class CtkDialogs(Dialogs):
 
         text = self._input(title, prompt, str(initial), validate)
         return None if text is None else int(text.replace(" ", ""))
+
+    def ask_choice(self, title: str, prompt: str, choices: Sequence[str], initial: str = "") -> Optional[str]:
+        win, result = self._window(title, 460), {"value": None}
+        texts = self._header(win, "confirm", prompt)
+        variable = tk.StringVar(value=initial if initial in choices else (choices[0] if choices else ""))
+        combo(texts, variable, 340, values=choices).pack(anchor="w", pady=(10, 0))
+        buttons = ctk.CTkFrame(win, fg_color="transparent")
+        buttons.pack(fill="x", padx=24, pady=(14, 20))
+
+        def accept():
+            result["value"] = variable.get()
+            win.destroy()
+
+        button(buttons, "OK", accept, "primary", width=110).pack(side="right")
+        button(buttons, "Annuler", win.destroy, "secondary", width=110).pack(side="right", padx=(0, 10))
+        win.bind("<Return>", lambda _e: accept())
+        win.bind("<Escape>", lambda _e: win.destroy())
+        self._run(win, 460)
+        return result["value"]
 
     def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
         win, result = self._window(title, 460), {"value": None}

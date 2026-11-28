@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .....application.ports.inbound import EventSource, ManageCategories, PlanBudgets
+from .....application.ports.inbound import EventSource, ManageCategories, PlanBudgets, TransferBudgets
 from .....domain.model.period import Period
 from .....domain.services.budget import BudgetLine
 from ..contract.dto import Row
@@ -16,14 +16,18 @@ _PLACEHOLDER = "Choisissez la période puis cliquez sur « Calculer les suggesti
 
 class BudgetController(Controller, BudgetListener):
     """Onglet « Budget » : suggestion = budget/jour x nb de jours - solde de la catégorie,
-    montant retenu ajustable, puis création d'un dépôt par catégorie."""
+    montant retenu ajustable, puis création d'un dépôt par catégorie, OU transfert depuis un autre portefeuille
+    (chaque budget a un budget source dans ce portefeuille, par défaut son budget par défaut, modifiable)."""
 
     def __init__(self, events: EventSource, dialogs: Dialogs, view: BudgetView, budgets: PlanBudgets,
-                 categories: ManageCategories):
+                 categories: ManageCategories, transfers: TransferBudgets):
         super().__init__(events, dialogs)
         self._view = view
         self._budgets = budgets
         self._categories = categories
+        self._transfers = transfers
+        self._transfer_wallet = ""
+        self._source_budgets: dict[str, str] = {}      # budget de ce portefeuille -> budget du portefeuille source
         self._lines: list[BudgetLine] = []
         self._retained: dict[str, int] = {}
         self._period: Optional[Period] = None
@@ -33,6 +37,8 @@ class BudgetController(Controller, BudgetListener):
     # ---- cycle de vie -------------------------------------------------------------------------
     def reset(self) -> None:
         self._period_ready = False
+        self._transfer_wallet = ""
+        self._source_budgets = {}
 
     def refresh(self) -> None:
         if not self._period_ready:
@@ -40,6 +46,10 @@ class BudgetController(Controller, BudgetListener):
             self._view.set_period(format_date(period.start), format_date(period.end))
             self._period_ready = True
         self._clear()
+        self._show_sources()
+
+    def on_catalog_changed(self) -> None:
+        self._show_sources()
 
     def on_budgets_changed(self) -> None:
         self._clear()  # un budget par jour a changé : les suggestions sont périmées
@@ -47,6 +57,7 @@ class BudgetController(Controller, BudgetListener):
     def _clear(self) -> None:
         self._lines, self._retained, self._period = [], {}, None
         self._view.clear_proposal(_PLACEHOLDER)
+        self._show_transfer()
 
     # ---- actions ---------------------------------------------------------------------------------
     def on_calculate(self) -> None:
@@ -78,6 +89,7 @@ class BudgetController(Controller, BudgetListener):
             text += ("\nAucun budget par jour défini : sélectionnez une catégorie "
                      "puis « Modifier le budget / jour… ».")
         self._view.show_proposal(text, rows, selected_id)
+        self._show_transfer()
 
     def _selected(self, interactive: bool):
         selected = self._view.get_selected_id()
@@ -139,3 +151,82 @@ class BudgetController(Controller, BudgetListener):
         with self.guard("Budget"):
             created = self._budgets.create_deposits(period, lines)
             self._dialogs.info("Budget", f"{created} dépôt(s) créé(s) pour un total de {format_ar(total)}.")
+
+    # ---- transfert depuis un autre portefeuille ---------------------------------------------------------
+    def _show_sources(self) -> None:
+        sources = self._transfers.sources()
+        if self._transfer_wallet not in sources:
+            self._transfer_wallet = sources[0] if sources else ""
+            self._source_budgets = {}
+        self._view.set_transfer_sources(sources, self._transfer_wallet)
+        self._show_transfer()
+
+    def on_transfer_source_changed(self) -> None:
+        wallet = self._view.get_transfer_source()
+        if wallet != self._transfer_wallet:
+            self._transfer_wallet, self._source_budgets = wallet, {}    # les budgets sources dépendent du portefeuille
+        self._show_transfer()
+
+    def _transfer_rows(self) -> list[tuple[int, BudgetLine, int, str]]:
+        """(position, ligne, montant retenu, budget source) des budgets qui ont un montant à transférer."""
+        default = self._transfers.default_source_budget()
+        return [(i, line, self._retained[line.category], self._source_budgets.get(line.category, default))
+                for i, line in enumerate(self._lines) if self._retained.get(line.category, 0) > 0]
+
+    def _show_transfer(self) -> None:
+        rows: list[Row] = []
+        if not self._transfers.sources():
+            notice = "Créez un autre portefeuille (onglet Portefeuilles) pour pouvoir transférer de l'argent."
+        elif not self._lines:
+            notice = "Calculez d'abord les suggestions : les montants retenus pourront être transférés."
+        else:
+            rows = [Row(str(i), (line.category, format_ar(amount), source))
+                    for i, line, amount, source in self._transfer_rows()]
+            notice = (f"Sélectionnez les budgets à transférer (sans sélection : tous). « Changer le budget source… » "
+                      f"choisit un autre budget de « {self._transfer_wallet} »." if rows else
+                      "Tous les montants retenus sont à 0 : rien à transférer.")
+        self._view.show_transfer(rows, notice)
+
+    def on_change_source_budget(self) -> None:
+        ids = self._view.get_transfer_selection()
+        if not ids:
+            self._dialogs.info("Budget source", "Sélectionnez d'abord une ou plusieurs lignes du transfert.")
+            return
+        with self.guard("Budget source"):
+            categories = [self._lines[int(i)].category for i in ids]
+            default = self._transfers.default_source_budget()
+            chosen = self._dialogs.ask_choice(
+                "Budget source", f"Budget de « {self._transfer_wallet} » qui finance : {', '.join(categories)}",
+                self._transfers.source_budgets(self._transfer_wallet),
+                self._source_budgets.get(categories[0], default))
+            if chosen is None:
+                return
+            for category in categories:
+                self._source_budgets[category] = chosen
+            self._show_transfer()
+
+    def on_transfer(self) -> None:
+        period, wallet = self._period, self._transfer_wallet
+        if period is None:
+            self._dialogs.info("Transfert", "Calculez d'abord les suggestions.")
+            return
+        if not wallet:
+            self._dialogs.info("Transfert", "Créez d'abord un autre portefeuille pour pouvoir transférer.")
+            return
+        chosen = {int(i) for i in self._view.get_transfer_selection()}
+        rows = [row for row in self._transfer_rows() if not chosen or row[0] in chosen]
+        if not rows:
+            self._dialogs.info("Transfert", "Aucun montant à transférer : tous les montants retenus sont à 0.")
+            return
+        lines = [(line.category, source, amount) for _i, line, amount, source in rows]
+        total = sum(amount for _c, _s, amount in lines)
+        details = "\n".join(f"• {category} ← {source} : {format_ar(amount)}" for category, source, amount in lines)
+        if not self._dialogs.confirm(
+                "Valider le transfert",
+                f"Transférer {format_ar(total)} depuis « {wallet} » vers ce portefeuille ?\n\n{details}\n\n"
+                f"Les deux côtés sont datés du {format_date(period.start)}."):
+            return
+        with self.guard("Transfert impossible"):
+            self._transfers.transfer(period.start, wallet, lines)
+            self._dialogs.info("Transfert", f"{format_ar(total)} transféré(s) depuis « {wallet} » "
+                                            f"({len(lines)} budget(s)). Recalculez les suggestions si besoin.")

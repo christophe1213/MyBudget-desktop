@@ -45,6 +45,27 @@ class ManageTransactions(ABC):
     def delete(self, ids: list[int]) -> None: ...
 
 
+class TransferBudgets(ABC):
+    """Onglet « Budget » : un autre portefeuille finance (transfert) les dépôts du budget calculé."""
+
+    @abstractmethod
+    def sources(self) -> list[str]:
+        """Les autres portefeuilles (sources possibles du transfert)."""
+
+    @abstractmethod
+    def default_source_budget(self) -> str:
+        """Budget du portefeuille source utilisé par défaut (son budget par défaut)."""
+
+    @abstractmethod
+    def source_budgets(self, wallet: str) -> list[str]:
+        """Budgets du portefeuille source parmi lesquels choisir (le budget par défaut en premier)."""
+
+    @abstractmethod
+    def transfer(self, day: dt.date, wallet: str, lines: list[tuple[str, str, int]]) -> int:
+        """Transfère depuis `wallet` ; chaque ligne = (budget du portefeuille ouvert, budget source, montant).
+        Écrit les deux portefeuilles (le source est remis comme avant si l'écriture échoue) ; retourne le total."""
+
+
 class ManageTransactionsPage(ABC):
     """Page « Transactions » : historique, brouillon (dépense, versement, transfert) et vérification du solde."""
 

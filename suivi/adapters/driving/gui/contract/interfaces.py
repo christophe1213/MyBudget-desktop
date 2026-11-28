@@ -38,7 +38,11 @@ class Dialogs(ABC):
     def ask_int(self, title: str, prompt: str, initial: int = 0, minimum: int = 0) -> Optional[int]: ...
 
     @abstractmethod
-    def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
+    def ask_choice(self, title: str, prompt: str, choices: Sequence[str], initial: str = "") -> Optional[str]:
+        """Choisir une valeur dans une liste ; retourne None si annulé."""
+
+    @abstractmethod
+    def ask_values( title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
         """Boîte de saisie à plusieurs champs (nom + solde, ...). Les champs sont validés dans la boîte
         (obligatoire pour « text », entier pour « amount ») ; retourne les textes saisis, ou None si annulé."""
 
@@ -418,6 +422,18 @@ class BudgetListener(ABC):
     @abstractmethod
     def on_validate(self) -> None: ...
 
+    @abstractmethod
+    def on_transfer_source_changed(self) -> None:
+        """Un autre portefeuille source a été choisi pour le transfert."""
+
+    @abstractmethod
+    def on_change_source_budget(self) -> None:
+        """Changer le budget source des lignes sélectionnées du transfert."""
+
+    @abstractmethod
+    def on_transfer(self) -> None:
+        """Transférer les budgets sélectionnés (tous si rien n'est sélectionné)."""
+
 
 class BudgetView(ABC):
     @abstractmethod
@@ -438,6 +454,21 @@ class BudgetView(ABC):
 
     @abstractmethod
     def get_selected_id(self) -> Optional[str]: ...
+
+    # ---- transfert depuis un autre portefeuille
+    @abstractmethod
+    def set_transfer_sources(self, names: Sequence[str], selected: str) -> None:
+        """Portefeuilles sources possibles ; `selected` (s'il y figure) est présélectionné."""
+
+    @abstractmethod
+    def get_transfer_source(self) -> str: ...
+
+    @abstractmethod
+    def show_transfer(self, rows: Sequence[Row], notice: str) -> None:
+        """Lignes du transfert (budget, montant, budget source) et un texte d'aide ou d'état."""
+
+    @abstractmethod
+    def get_transfer_selection(self) -> list[str]: ...
 
 
 # ---------------------------------------------------------------- analyse du budget

@@ -7,7 +7,7 @@ import customtkinter as ctk
 
 from ..contract.dto import Row
 from ..contract.interfaces import BudgetListener, BudgetView
-from .widgets import Column, Table, button, call, card, entry, field, label, tinted
+from .widgets import Column, Table, button, call, card, combo, entry, field, label, tinted
 
 
 class CtkBudgetView(BudgetView):
@@ -15,6 +15,10 @@ class CtkBudgetView(BudgetView):
         self._listener: Optional[BudgetListener] = None
         self._start = ctk.StringVar()
         self._end = ctk.StringVar()
+        self._source = ctk.StringVar()
+
+        parent = ctk.CTkScrollableFrame(parent, fg_color="transparent", corner_radius=0)   # la page défile : le
+        parent.pack(fill="both", expand=True)                                              # transfert est tout en bas
 
         top = card(parent)
         top.pack(fill="x")
@@ -51,6 +55,33 @@ class CtkBudgetView(BudgetView):
                       "retenu ; 0 = aucun dépôt. Les dépôts sont datés du premier jour de la période.",
               "muted", wraplength=1000).pack(anchor="w", pady=(10, 0))
 
+        # ---- transfert : un autre portefeuille finance les montants retenus
+        box = card(parent)
+        box.pack(fill="x", pady=(18, 0))
+        label(box, "Transférer depuis un autre portefeuille", "heading").pack(anchor="w", padx=20, pady=(14, 4))
+        label(box, "Au lieu de créer des dépôts « de nulle part », un autre portefeuille donne l'argent : chaque budget "
+                   "est alimenté par un budget du portefeuille source.", "muted", wraplength=950).pack(
+            anchor="w", padx=20)
+        row = ctk.CTkFrame(box, fg_color="transparent")
+        row.pack(fill="x", padx=20, pady=(10, 0))
+        holder = field(row, "Portefeuille source")
+        holder.pack(side="left")
+        self._source_combo = combo(holder, self._source, 260)
+        self._source_combo.pack(anchor="w")
+        self._source.trace_add("write", lambda *_: call(self._get, "on_transfer_source_changed"))
+        inner = ctk.CTkFrame(box, fg_color="transparent")
+        inner.pack(fill="x", padx=20, pady=(12, 0))
+        self._transfer_table = Table(inner, [Column("budget", "Budget", 200),
+                                             Column("amount", "Montant à transférer", 190, "e"),
+                                             Column("source", "Budget source", 280)], height=4)
+        actions = ctk.CTkFrame(box, fg_color="transparent")
+        actions.pack(fill="x", padx=20, pady=(10, 0))
+        button(actions, "Changer le budget source…", lambda: call(self._get, "on_change_source_budget"),
+               "secondary", 230).pack(side="left")
+        button(actions, "Transférer", lambda: call(self._get, "on_transfer"), "primary", 170).pack(side="right")
+        self._transfer_notice = label(box, "", "muted", wraplength=950)
+        self._transfer_notice.pack(anchor="w", padx=20, pady=(8, 16))
+
     def _get(self):
         return self._listener
 
@@ -78,3 +109,18 @@ class CtkBudgetView(BudgetView):
 
     def get_selected_id(self) -> Optional[str]:
         return self._table.selected_id()
+
+    def set_transfer_sources(self, names: Sequence[str], selected: str) -> None:
+        names = list(names)
+        self._source_combo.configure(values=names)
+        self._source.set(selected if selected in names else (names[0] if names else ""))
+
+    def get_transfer_source(self) -> str:
+        return self._source.get()
+
+    def show_transfer(self, rows: Sequence[Row], notice: str) -> None:
+        self._transfer_table.show(rows)
+        self._transfer_notice.configure(text=notice)
+
+    def get_transfer_selection(self) -> list[str]:
+        return self._transfer_table.selected_ids()

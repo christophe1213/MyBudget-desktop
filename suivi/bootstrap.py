@@ -32,6 +32,7 @@ from .application.session import LedgerSession
 from .application.use_cases.analysis import AnalysisUseCase
 from .application.use_cases.auth import AuthService
 from .application.use_cases.balances import BalancesUseCase
+from .application.use_cases.budget_transfer import BudgetTransferUseCase
 from .application.use_cases.budgets import BudgetsUseCase
 from .application.use_cases.categories import CategoriesUseCase
 from .application.use_cases.dashboard import DashboardUseCase
@@ -107,6 +108,7 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
     queries = BalancesUseCase(session, balances)
     report_use_case = ReportsUseCase(session, reports, ports.exporter, ports.opener, ports.clock, wallets)
     budgets = BudgetsUseCase(session, planner, ports.clock)
+    budget_transfer = BudgetTransferUseCase(session, wallets, ports.ledgers, balances, events)
     analysis = AnalysisUseCase(session, analyzer, ports.clock)
     dashboard = DashboardUseCase(session, DashboardAnalyzer(), ports.clock)
 
@@ -119,7 +121,7 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
         CategoryDetailController(events, d, ui.category_details, queries),
         CategoriesController(events, d, ui.categories, categories),
         ReportController(events, d, ui.report, report_use_case, export_dir),
-        BudgetController(events, d, ui.budget, budgets, categories),
+        BudgetController(events, d, ui.budget, budgets, categories, budget_transfer),
         AnalysisController(events, d, ui.analysis, analysis, categories),
         WalletsController(events, d, ui.wallets, wallets, nav, export_dir),
     ]

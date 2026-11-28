@@ -126,6 +126,17 @@ l'écrit. Un transfert écrit les deux portefeuilles : si une écriture échoue,
 réparti d'un versement ou d'un transfert, et les ajustements, vont dans le budget « Budget par défaut » (créé à
 l'enregistrement s'il n'existe pas).
 
+## Onglet « Budget » : transfert depuis un autre portefeuille
+
+Après « Calculer les suggestions », la section **Transférer depuis un autre portefeuille** permet de faire financer les
+montants retenus par un autre portefeuille au lieu de créer des dépôts « de nulle part ». On choisit le portefeuille
+source ; chaque budget du portefeuille ouvert a un **budget source** (par défaut le « Budget par défaut » du portefeuille
+source), modifiable ligne par ligne avec « Changer le budget source… » avant de valider. Les budgets sélectionnés sont
+transférés (tous si rien n'est sélectionné), pour le **montant retenu** de la ligne (ajustable comme avant). L'argent sort
+du budget source (dépense « Transfert vers … ») et entre dans le budget (dépôt « Transfert depuis … »), les deux côtés
+datés du premier jour de la période. Solde insuffisant, budget inconnu : refusé sans rien écrire ; si l'écriture du
+portefeuille ouvert échoue, le portefeuille source est remis comme avant. Les suggestions sont à recalculer ensuite.
+
 Où : calculs dans `domain/services/transaction_ops.py` (Python pur) → port `ManageTransactionsPage` →
 `TransactionsPageUseCase` → `TransactionsPageController` → `ctk/transactions_page_view.py`.
 Tests : `python -m unittest tests.test_transaction_ops tests.test_transactions_page_flow tests.test_transactions_page`.
@@ -150,7 +161,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 
 **Changer l'ORM ou la base des comptes** (PostgreSQL, autre ORM) : réécrire `sqlmodel_auth/store.py` seulement.
 
-## Les tests (284)
+## Les tests (300)
 
 | Fichier | Ce qu'il prouve |
 |---|---|
@@ -163,6 +174,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_budget_transfer.py` | Onglet Budget : transfert depuis un autre portefeuille, budget source modifiable, refus, restauration, SQLite |
 | `test_transfer_receiver.py` | Budget récepteur d'un transfert, suppression d'une opération enregistrée, navigation sans l'onglet Saisie |
 | `test_category_openings.py` | Solde de départ par catégorie : domaine, soldes, budget, Excel, SQLite, synchronisation, écran Catégories |
 | `test_wallet_edit.py` | Création d'un portefeuille avec son solde actuel, modification (nom + solde initial), boîte à plusieurs champs |

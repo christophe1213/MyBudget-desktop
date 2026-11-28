@@ -36,6 +36,32 @@ class TkDialogs(Dialogs):
         return simpledialog.askinteger(title, prompt, initialvalue=initial, minvalue=minimum,
                                        parent=self._root)
 
+    def ask_choice(self, title: str, prompt: str, choices: Sequence[str], initial: str = "") -> Optional[str]:
+        window = tk.Toplevel(self._root)
+        window.title(title)
+        window.resizable(False, False)
+        window.transient(self._root)
+        result = {"value": None}
+        ttk.Label(window, text=prompt, wraplength=360, justify="left").pack(anchor="w", padx=14, pady=(12, 6))
+        variable = tk.StringVar(value=initial if initial in choices else (choices[0] if choices else ""))
+        box = ttk.Combobox(window, textvariable=variable, values=list(choices), state="readonly", width=42)
+        box.pack(anchor="w", padx=14)
+        buttons = ttk.Frame(window)
+        buttons.pack(fill="x", padx=14, pady=12)
+
+        def accept():
+            result["value"] = variable.get()
+            window.destroy()
+
+        ttk.Button(buttons, text="OK", command=accept).pack(side="right")
+        ttk.Button(buttons, text="Annuler", command=window.destroy).pack(side="right", padx=(0, 8))
+        window.bind("<Return>", lambda _event: accept())
+        window.bind("<Escape>", lambda _event: window.destroy())
+        window.wait_visibility()
+        window.grab_set()
+        self._root.wait_window(window)
+        return result["value"]
+
     def ask_values(self, title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
         window = tk.Toplevel(self._root)
         window.title(title)
