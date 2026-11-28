@@ -25,6 +25,12 @@ Une seule base `repere.db`, au schéma de la version web (`adapters/driven/sqlit
 - **Importer un Excel** : lit le classeur SANS rien créer, puis affiche une fenêtre de validation (onglets Transactions,
   Catégories, Problèmes). Chaque ligne invalide (date, type, montant non entier, catégorie manquante...) est listée avec son
   numéro et ne sera pas importée ; l'utilisateur valide, choisit le nom, et le portefeuille est créé.
+- **Solde de départ par catégorie** : chaque catégorie peut avoir un solde de départ (colonne `category.initial_balance`,
+  colonne `solde_depart` de la feuille Excel « Catégories », `initialBalance` en synchronisation). C'est une répartition du
+  solde initial du portefeuille, pas un ajout : le solde du portefeuille reste `solde initial + dépôts - dépenses`. Il entre
+  dans le solde et le reste de la catégorie, le budget proposé et le tableau de bord. L'onglet Catégories avertit (sans
+  bloquer) si leur total dépasse le solde initial. À la réception d'une synchronisation, seule une catégorie NOUVELLE prend
+  le solde reçu : une catégorie déjà présente n'est jamais écrasée.
 - Réécrire un portefeuille ne recrée pas ses lignes : celles qui n'ont pas changé gardent leur identifiant.
 - Supprimer un portefeuille supprime ses données (cascade) : l'interface le dit et conseille de l'exporter d'abord.
 
@@ -138,7 +144,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 
 **Changer l'ORM ou la base des comptes** (PostgreSQL, autre ORM) : réécrire `sqlmodel_auth/store.py` seulement.
 
-## Les tests (254)
+## Les tests (274)
 
 | Fichier | Ce qu'il prouve |
 |---|---|
@@ -151,6 +157,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_category_openings.py` | Solde de départ par catégorie : domaine, soldes, budget, Excel, SQLite, synchronisation, écran Catégories |
 | `test_wallet_edit.py` | Création d'un portefeuille avec son solde actuel, modification (nom + solde initial), boîte à plusieurs champs |
 | `test_wallet_files.py` | Lecture tolérante d'un Excel (toutes les lignes invalides signalées), aller-retour export / import, parcours de validation |
 | `test_auth_service.py` | Règles de compte et cas d'usage d'authentification (verrouillage, jeton, expiration, réinitialisation) |

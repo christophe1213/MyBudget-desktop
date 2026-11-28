@@ -7,8 +7,8 @@
   - le journal de synchronisation est la table `sync_log` (voir journal.py).
 
 Réécrire un livre ne recrée pas tout : les lignes inchangées gardent leur identifiant et leur date de création
-(utile pour la synchronisation), les catégories gardent leur solde de départ (`initial_balance`, que le domaine
-ne gère pas encore) ; seules les différences sont écrites, dans UNE transaction (tout ou rien).
+(utile pour la synchronisation) ; seules les différences sont écrites, dans UNE transaction (tout ou rien).
+Le solde de départ d'une catégorie (`category.initial_balance`) est celui du livre : `Ledger.openings`.
 """
 from __future__ import annotations
 
@@ -81,16 +81,16 @@ class SqliteLedgerRepository(LedgerRepository):
                 head = con.execute("SELECT initial_balance FROM wallet WHERE id = ?", (location,)).fetchone()
                 if head is None:
                     return Ledger()
-                categories = con.execute("SELECT name, daily_budget FROM category WHERE wallet_id = ?",
-                                         (location,)).fetchall()
+                categories = con.execute("SELECT name, daily_budget, initial_balance FROM category "
+                                         "WHERE wallet_id = ?", (location,)).fetchall()
                 rows = con.execute(
                     'SELECT t.date, c.name, t.kind, t.label, t.amount FROM "transaction" t '
                     "JOIN category c ON c.id = t.category_id WHERE c.wallet_id = ? ORDER BY t.date, t.rowid",
                     (location,)).fetchall()
             transactions = [Transaction(dt.date.fromisoformat(d), c, _KINDS[k], label, a)
                             for d, c, k, label, a in rows]
-            return Ledger(transactions, head[0], [n for n, _b in categories],
-                          {n: b for n, b in categories if b > 0})
+            return Ledger(transactions, head[0], [n for n, _b, _a in categories],
+                          {n: b for n, b, _a in categories if b > 0}, {n: a for n, _b, a in categories if a > 0})
         except sqlite3.Error as e:
             raise self._db.error(e) from e
         except (ValueError, KeyError) as e:
@@ -124,7 +124,7 @@ class SqliteLedgerRepository(LedgerRepository):
             con.execute(f"UPDATE wallet SET initial_balance = ?, updated_at = {NOW} WHERE id = ?",
                         (ledger.initial_balance, location))
 
-        # 1. catégories : mises à jour ou créées (le solde de départ existant est conservé)
+        # 1. catégories : mises à jour ou créées
         existing = {_fold(name): (cid, name) for cid, name in
                     con.execute("SELECT id, name FROM category WHERE wallet_id = ?", (location,))}
         ids: dict[str, str] = {}
@@ -132,12 +132,13 @@ class SqliteLedgerRepository(LedgerRepository):
             found = existing.pop(_fold(name), None)
             if found is None:
                 ids[name] = str(uuid.uuid4())
-                con.execute("INSERT INTO category(id, wallet_id, name, daily_budget) VALUES(?, ?, ?, ?)",
-                            (ids[name], location, name, ledger.daily_budget(name)))
+                con.execute("INSERT INTO category(id, wallet_id, name, daily_budget, initial_balance) "
+                            "VALUES(?, ?, ?, ?, ?)",
+                            (ids[name], location, name, ledger.daily_budget(name), ledger.opening_balance(name)))
             else:
                 ids[name] = found[0]
-                con.execute("UPDATE category SET name = ?, daily_budget = ? WHERE id = ?",
-                            (name, ledger.daily_budget(name), found[0]))
+                con.execute("UPDATE category SET name = ?, daily_budget = ?, initial_balance = ? WHERE id = ?",
+                            (name, ledger.daily_budget(name), ledger.opening_balance(name), found[0]))
 
         # 2. transactions : on garde celles qui n'ont pas changé, on retire les autres, on ajoute les nouvelles
         keep: dict[tuple, list[str]] = defaultdict(list)

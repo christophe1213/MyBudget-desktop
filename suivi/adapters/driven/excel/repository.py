@@ -1,6 +1,6 @@
 """Un portefeuille = un classeur Excel (openpyxl seul, sans pandas).
 
-Feuilles : Transactions, Catégories (+ budget_jour), Solde par date, Détail catégories, Paramètres.
+Feuilles : Transactions, Catégories (+ budget_jour, solde_depart), Solde par date, Détail catégories, Paramètres.
 Seules « Transactions », « Catégories » et « Paramètres » sont relues ; les deux autres sont des synthèses.
 """
 from __future__ import annotations
@@ -45,8 +45,8 @@ class ExcelLedgerRepository(LedgerRepository):
             if "Transactions" not in workbook.sheetnames:
                 raise StorageError(f"{name} ne contient pas de feuille « Transactions ».")
             transactions = read_transactions(workbook["Transactions"])
-            categories, budgets = self._read_categories(workbook)
-            return Ledger(transactions, self._read_initial_balance(workbook), categories, budgets)
+            categories, budgets, openings = self._read_categories(workbook)
+            return Ledger(transactions, self._read_initial_balance(workbook), categories, budgets, openings)
         except StorageError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -64,15 +64,15 @@ class ExcelLedgerRepository(LedgerRepository):
         return 0
 
     @staticmethod
-    def _read_categories(workbook) -> tuple[list[str], dict[str, int]]:
+    def _read_categories(workbook) -> tuple[list[str], dict[str, int], dict[str, int]]:
         if "Catégories" not in workbook.sheetnames:
-            return [], {}
+            return [], {}, {}
         rows = workbook["Catégories"].iter_rows(values_only=True)
         header = next(rows, None) or ()
         columns = {normalize_header(h): i for i, h in enumerate(header)}
         if "categorie" not in columns:
-            return [], {}
-        names, budgets = [], {}
+            return [], {}, {}
+        names, budgets, openings = [], {}, {}
         for row in rows:
             name = str(row[columns["categorie"]] or "").strip() if len(row) > columns["categorie"] else ""
             if not name:
@@ -83,7 +83,12 @@ class ExcelLedgerRepository(LedgerRepository):
                 budget = int(round(float(row[i])))
                 if budget > 0:
                     budgets[name] = budget
-        return names, budgets
+            j = columns.get("solde_depart")
+            if j is not None and len(row) > j and row[j] not in (None, ""):
+                opening = int(round(float(row[j])))
+                if opening > 0:
+                    openings[name] = opening
+        return names, budgets, openings
 
     # ---- écriture ----------------------------------------------------------------------------
     def save(self, location: str, ledger: Ledger) -> None:
@@ -117,9 +122,9 @@ class ExcelLedgerRepository(LedgerRepository):
             sheet.cell(sheet.max_row, 1).number_format = _DATE_FORMAT
 
         sheet = workbook.create_sheet("Catégories")
-        sheet.append(["categorie", "budget_jour"])
+        sheet.append(["categorie", "budget_jour", "solde_depart"])
         for c in ledger.categories:
-            sheet.append([c, ledger.daily_budget(c)])
+            sheet.append([c, ledger.daily_budget(c), ledger.opening_balance(c)])
 
         sheet = workbook.create_sheet("Solde par date")
         sheet.append(["Date", "Dépôts", "Dépenses", "Solde"])

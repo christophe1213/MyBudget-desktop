@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from .....application.ports.inbound import EventSource, ManageCategories
-from ..contract.dto import Row
+from ..contract.dto import FieldSpec, Row
 from ..contract.interfaces import CategoryManagerListener, CategoryManagerView, Dialogs
 from ..formatting import format_ar
+from ..parsing import parse_non_negative_int
 from .base import Controller
 
 
 class CategoriesController(Controller, CategoryManagerListener):
-    """Onglet « Catégories » : ajouter, renommer, supprimer."""
+    """Onglet « Catégories » : ajouter, modifier, supprimer."""
 
     def __init__(self, events: EventSource, dialogs: Dialogs, view: CategoryManagerView,
                  categories: ManageCategories):
@@ -21,7 +22,8 @@ class CategoriesController(Controller, CategoryManagerListener):
     def refresh(self) -> None:
         self._shown = self._categories.list_categories()
         self._view.show_categories([
-            Row(str(i), (c.name, c.usage, format_ar(c.daily_budget) if c.daily_budget else "—"))
+            Row(str(i), (c.name, c.usage, format_ar(c.daily_budget) if c.daily_budget else "—",
+                         format_ar(c.opening_balance) if c.opening_balance else "—"))
             for i, c in enumerate(self._shown)])
 
     def on_budgets_changed(self) -> None:
@@ -39,18 +41,34 @@ class CategoriesController(Controller, CategoryManagerListener):
         if not name:
             return
         with self.guard("Catégories"):
-            self._categories.add(name)
+            self._categories.add(name, parse_non_negative_int(self._view.get_new_balance_text()))
             self._view.clear_new_name()
+            self._warn_if_openings_exceed()
 
-    def on_rename(self) -> None:
+    def on_edit(self) -> None:
         category = self._selected()
         if category is None:
             return
-        new = self._dialogs.ask_text("Renommer", f"Nouveau nom pour « {category.name} » :", category.name)
-        if new is None or not new.strip() or new.strip() == category.name:
+        values = self._dialogs.ask_values("Modifier la catégorie", f"Modifier « {category.name} »", [
+            FieldSpec("Nom", category.name),
+            FieldSpec("Budget par jour (Ar, 0 = aucun)", str(category.daily_budget), "amount"),
+            FieldSpec("Solde de départ (Ar)", str(category.opening_balance), "amount")])
+        if values is None:
             return
         with self.guard("Catégories"):
-            self._categories.rename(category.name, new)
+            new, budget = values[0].strip(), parse_non_negative_int(values[1])
+            opening = parse_non_negative_int(values[2])
+            if (new, budget, opening) == (category.name, category.daily_budget, category.opening_balance):
+                return
+            self._categories.update(category.name, new, budget, opening)
+            self._warn_if_openings_exceed()
+
+    def _warn_if_openings_exceed(self) -> None:
+        excess = self._categories.openings_excess()
+        if excess:
+            self._dialogs.warning("Soldes de départ", f"Les soldes de départ des catégories dépassent de "
+                                                      f"{format_ar(excess)} le solde initial du portefeuille.\n"
+                                                      "Vérifiez le solde initial du portefeuille (onglet Portefeuilles).")
 
     def on_delete(self) -> None:
         category = self._selected()

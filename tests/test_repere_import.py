@@ -62,12 +62,21 @@ class ReceptionTest(unittest.TestCase):
         data["wallets"][0]["transactions"][0]["amount"] = 900.0
         self.assertEqual(repere_to_ledgers(data).wallets[0].ledger.transactions[0].amount, 900)
 
-    def test_solde_de_depart_de_categorie_signale(self):
+    def test_solde_de_depart_de_categorie_repris(self):
+        data = payload()
+        data["wallets"][0]["categories"][0]["initialBalance"] = 900
+        reception = repere_to_ledgers(data)
+        self.assertEqual(reception.warnings, ())
+        name = data["wallets"][0]["categories"][0]["name"]
+        self.assertEqual(reception.wallets[0].ledger.opening_balance(name), 900)
+
+    def test_solde_de_depart_negatif_signale_et_non_repris(self):
         data = payload()
         data["wallets"][0]["categories"][0]["initialBalance"] = -900
         reception = repere_to_ledgers(data)
         self.assertEqual(len(reception.warnings), 1)
         self.assertIn("bazar", reception.warnings[0])
+        self.assertEqual(reception.wallets[0].ledger.openings, {})
 
     def test_donnees_invalides_refusees(self):
         def change(edit):
@@ -165,7 +174,7 @@ class XlsxWriteTest(unittest.TestCase):
 
     def test_avertissements_des_seuls_portefeuilles_ecrits(self):
         data = payload()
-        data["wallets"][1]["categories"][0]["initialBalance"] = 50
+        data["wallets"][1]["categories"][0]["initialBalance"] = -50
         self.assertEqual(repere_to_xlsx(data, self.folder, wallet="Principal").warnings, ())
         self.assertEqual(len(repere_to_xlsx(data, self.folder, wallet="Mvola").warnings), 1)
 

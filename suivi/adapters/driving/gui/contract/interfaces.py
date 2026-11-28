@@ -332,7 +332,8 @@ class CategoryManagerListener(ABC):
     def on_add(self) -> None: ...
 
     @abstractmethod
-    def on_rename(self) -> None: ...
+    def on_edit(self) -> None:
+        """Modifier la catégorie sélectionnée : nom, budget par jour et solde de départ."""
 
     @abstractmethod
     def on_delete(self) -> None: ...
@@ -346,7 +347,12 @@ class CategoryManagerView(ABC):
     def get_new_name(self) -> str: ...
 
     @abstractmethod
-    def clear_new_name(self) -> None: ...
+    def get_new_balance_text(self) -> str:
+        """Solde actuel saisi pour la nouvelle catégorie (texte, vide = 0)."""
+
+    @abstractmethod
+    def clear_new_name(self) -> None:
+        """Vide le nom ET le solde de la saisie d'une nouvelle catégorie."""
 
     @abstractmethod
     def show_categories(self, rows: Sequence[Row]) -> None: ...

@@ -49,7 +49,7 @@ class FlowSeries:
 
 class DashboardAnalyzer:
     def budget_shares(self, ledger: Ledger) -> BudgetShares:
-        balances: dict = defaultdict(int)
+        balances: dict = defaultdict(int, ledger.openings)
         for t in ledger.transactions:
             balances[t.category] += t.signed_amount
         positive = sorted(((c, b) for c, b in balances.items() if b > 0), key=lambda cb: (-cb[1], cb[0]))

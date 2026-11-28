@@ -139,7 +139,7 @@ class WalletImportExportFlowTest(unittest.TestCase):
         self.assertTrue(any("3 transaction(s)" in n and "solde final" in n for n in notes))
         self.assertEqual([s.title.split(" (")[0] for s in sections], ["Transactions", "Catégories"])
         self.assertEqual(len(sections[0].rows), 3)
-        self.assertEqual(sections[1].rows[0].values[3], "feuille « Catégories »")
+        self.assertEqual(sections[1].rows[0].values[4], "feuille « Catégories »")
         self.assertEqual(self.app.wallets.names(), ["Principal", "Caisse"])
         self.assertEqual(self.app.wallets.active_name(), "Caisse")
         location = self.ports.registry.catalog.find("Caisse").location

@@ -122,6 +122,7 @@ class SyncUseCase(SynchronizeData):
             for category in new_categories:
                 if not ledger.has_category(category):
                     ledger.add_category(category)
+                    ledger.set_opening_balance(category, received.ledger.opening_balance(category))   # catégorie neuve seulement
             ledger.merge(fresh)
 
         if target.active:

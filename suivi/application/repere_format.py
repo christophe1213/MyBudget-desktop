@@ -53,7 +53,7 @@ def ledger_to_repere_wallet(name: str, ledger: Ledger, start: Optional[dt.date] 
     """Un portefeuille au format « repere ».
 
     Avec `start`, seules les transactions à partir de cette date sont exportées ; les précédentes sont
-    reportées dans le solde de départ (`initialBalance`) de leur catégorie (dépôts − dépenses).
+    reportées dans le solde de départ (`initialBalance`) de leur catégorie (solde de départ + dépôts − dépenses).
     """
     wallet_id = stable_id("wallet", name)
     transactions = sorted(ledger.transactions, key=lambda t: t.date)   # tri stable par date
@@ -83,7 +83,8 @@ def ledger_to_repere_wallet(name: str, ledger: Ledger, start: Optional[dt.date] 
         "id": wallet_id,
         "name": name,
         "initialBalance": ledger.initial_balance,
-        "categories": [{"name": c, "dailyBudget": ledger.daily_budget(c), "initialBalance": carried[c]}
+        "categories": [{"name": c, "dailyBudget": ledger.daily_budget(c),
+                        "initialBalance": ledger.opening_balance(c) + carried[c]}
                        for c in names],
         "transactions": exported,
     }

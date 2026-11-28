@@ -2,7 +2,11 @@
 
 Python pur : aucune dépendance à un format de stockage ni à une interface.
 Invariants : toute transaction appartient à une catégorie connue ; les noms de catégories sont uniques
-(sans tenir compte de la casse) ; un budget par jour n'existe que pour une catégorie connue.
+(sans tenir compte de la casse) ; un budget par jour et un solde de départ n'existent que pour une catégorie connue.
+
+Le solde de départ d'une catégorie (`openings`) est ce qu'elle contenait avant sa première transaction. C'est une
+RÉPARTITION du solde initial du portefeuille, pas un ajout : le solde du portefeuille reste
+`initial_balance + dépôts - dépenses`.
 """
 from __future__ import annotations
 
@@ -21,19 +25,23 @@ def sort_categories(names: Iterable[str]) -> list[str]:
 
 class Ledger:
     def __init__(self, transactions: Iterable[Transaction] = (), initial_balance: int = 0,
-                 categories: Iterable[str] = (), budgets: Optional[dict] = None):
+                 categories: Iterable[str] = (), budgets: Optional[dict] = None,
+                 openings: Optional[dict] = None):
         self._transactions: list[Transaction] = list(transactions)
         self._initial_balance = int(initial_balance)
         used = {t.category for t in self._transactions if t.category}
         self._categories: list[str] = sort_categories({c for c in categories if c} | used)
         self._budgets: dict[str, int] = {c: int(b) for c, b in (budgets or {}).items()
                                          if c in self._categories and int(b) > 0}
+        self._openings: dict[str, int] = {c: int(a) for c, a in (openings or {}).items()
+                                          if c in self._categories and int(a) > 0}
 
     def copy(self) -> "Ledger":
         clone = copy.copy(self)
         clone._transactions = list(self._transactions)
         clone._categories = list(self._categories)
         clone._budgets = dict(self._budgets)
+        clone._openings = dict(self._openings)
         return clone
 
     # ---- lecture ---------------------------------------------------------------------------
@@ -53,8 +61,16 @@ class Ledger:
     def budgets(self) -> dict[str, int]:
         return dict(self._budgets)
 
+    @property
+    def openings(self) -> dict[str, int]:
+        return dict(self._openings)
+
     def daily_budget(self, category: str) -> int:
         return self._budgets.get(category, 0)
+
+    def opening_balance(self, category: str) -> int:
+        """Solde de départ de la catégorie (0 si aucun)."""
+        return self._openings.get(category, 0)
 
     def transactions_on(self, day: dt.date) -> list[tuple[int, Transaction]]:
         """(identifiant, transaction) ; l'identifiant sert à désigner la transaction à supprimer."""
@@ -94,6 +110,8 @@ class Ledger:
         self._categories = sort_categories(new if c == old else c for c in self._categories)
         if old in self._budgets:
             self._budgets[new] = self._budgets.pop(old)
+        if old in self._openings:
+            self._openings[new] = self._openings.pop(old)
 
     def remove_category(self, name: str) -> None:
         usage = self.category_usage(name)
@@ -102,6 +120,7 @@ class Ledger:
                               "Renommez-la, ou supprimez d'abord ces transactions.")
         self._categories = [c for c in self._categories if c != name]
         self._budgets.pop(name, None)
+        self._openings.pop(name, None)
 
     def set_daily_budget(self, category: str, amount: int) -> None:
         """Budget par jour d'une catégorie ; 0 le supprime."""
@@ -113,6 +132,21 @@ class Ledger:
             self._budgets[category] = int(amount)
         else:
             self._budgets.pop(category, None)
+
+    def set_opening_balance(self, category: str, amount: int) -> None:
+        """Solde de départ d'une catégorie ; 0 le supprime."""
+        if category not in self._categories:
+            raise DomainError("Catégorie inconnue.")
+        if amount < 0:
+            raise DomainError("Le solde de départ ne peut pas être négatif.")
+        if amount > 0:
+            self._openings[category] = int(amount)
+        else:
+            self._openings.pop(category, None)
+
+    def openings_excess(self) -> int:
+        """De combien les soldes de départ des catégories dépassent le solde initial du portefeuille (0 si non)."""
+        return max(0, sum(self._openings.values()) - self._initial_balance)
 
     # ---- transactions ----------------------------------------------------------------------
     def add_transaction(self, date: dt.date, category: str, kind: Kind, label: str, amount: int) -> None:

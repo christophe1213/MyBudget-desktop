@@ -7,7 +7,8 @@ l'utilisateur) et rien n'est modifié.
 Deux limites viennent du domaine, qui ne gère que des montants entiers (Ariary) et un seul solde initial
 par portefeuille :
   - un montant non entier est refusé (jamais arrondi en silence) ;
-  - le solde de départ d'une catégorie (`initialBalance`) n'est pas repris : il est signalé dans `warnings`.
+  - le solde de départ d'une catégorie (`initialBalance`) est repris dans `Ledger.openings` ; un solde négatif
+    (que la base refuse) n'est pas repris et est signalé dans `warnings`.
 Les identifiants reçus ne sont pas conservés (le domaine n'en a pas) ; `new_transactions` évite les doublons
 en comparant le contenu des transactions.
 """
@@ -123,7 +124,7 @@ def _wallet(raw, position: int) -> ReceivedWallet:
     where = f"Portefeuille « {name} »"
     initial = _whole(raw.get("initialBalance", 0), f"{where}, solde initial")
 
-    categories, budgets, warnings = [], {}, []
+    categories, budgets, openings, warnings = [], {}, {}, []
     for number, item in enumerate(_objects(raw, "categories", where), start=1):
         label = f"{where}, catégorie n°{number}"
         category = _text(item.get("name"), f"{label}, nom")
@@ -134,9 +135,11 @@ def _wallet(raw, position: int) -> ReceivedWallet:
         categories.append(category)
         if budget > 0:
             budgets[category] = budget
-        if opening != 0:
-            warnings.append(f"{where} : le solde de départ de la catégorie « {category} » ({opening}) "
-                            "n'est pas repris (non géré par l'application).")
+        if opening > 0:
+            openings[category] = opening
+        elif opening < 0:
+            warnings.append(f"{where} : le solde de départ négatif de la catégorie « {category} » ({opening}) "
+                            "n'est pas repris.")
 
     transactions = []
     for number, item in enumerate(_objects(raw, "transactions", where), start=1):
@@ -157,5 +160,5 @@ def _wallet(raw, position: int) -> ReceivedWallet:
         transactions.append(Transaction(day, _text(item.get("category"), f"{label}, catégorie"), kind,
                                         _text(item.get("label"), f"{label}, libellé", required=False), amount))
 
-    return ReceivedWallet(str(raw.get("id") or ""), name, Ledger(transactions, initial, categories, budgets),
+    return ReceivedWallet(str(raw.get("id") or ""), name, Ledger(transactions, initial, categories, budgets, openings),
                           tuple(warnings))

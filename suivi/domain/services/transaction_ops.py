@@ -129,8 +129,8 @@ def suggest_amount(daily: int, days: int, remaining: int) -> int:
 
 
 def category_remaining(ledger: Ledger) -> dict[str, int]:
-    """Reste de chaque catégorie : dépôts − dépenses (le solde initial du portefeuille n'en fait pas partie)."""
-    remaining = {c: 0 for c in ledger.categories}
+    """Reste de chaque catégorie : solde de départ + dépôts − dépenses."""
+    remaining = {c: ledger.opening_balance(c) for c in ledger.categories}
     for t in ledger.transactions:
         remaining[t.category] = remaining.get(t.category, 0) + t.signed_amount
     return remaining

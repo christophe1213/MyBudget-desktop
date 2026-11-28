@@ -20,7 +20,7 @@ class BudgetLine:
 
 class BudgetPlanner:
     def propose(self, ledger: Ledger, period: Period) -> list[BudgetLine]:
-        balance: dict = defaultdict(int)
+        balance: dict = defaultdict(int, ledger.openings)   # le solde de départ précède la période
         for t in ledger.transactions:
             if t.date < period.start:
                 balance[t.category] += t.signed_amount

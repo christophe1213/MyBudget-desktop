@@ -71,19 +71,27 @@ class SchemaTest(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):     # RESTRICT : catégorie utilisée
                 con.execute("DELETE FROM category WHERE id = ?", (cid,))
 
-    def test_reecrire_garde_les_lignes_inchangees_et_le_solde_de_depart_des_categories(self):
+    def test_reecrire_garde_les_lignes_inchangees(self):
         self.ports.ledgers.save(self.where, ledger())
         before = self.query('SELECT id, created_at FROM "transaction" ORDER BY rowid')
-        with closing(self.db.connect()) as con, con:
-            con.execute("UPDATE category SET initial_balance = 700 WHERE name = 'Bazar'")
         again = ledger()
         again.add_transaction(D(2026, 9, 3), "Loyer", Kind.EXPENSE, "septembre", 120000)
         self.ports.ledgers.save(self.where, again)
         after = self.query('SELECT id, created_at FROM "transaction" ORDER BY rowid')
         self.assertEqual(after[:3], before)                       # les trois premières lignes sont intactes
         self.assertEqual(len(after), 4)
-        self.assertEqual(self.query("SELECT initial_balance FROM category WHERE name='Bazar'"), [(700,)])
         self.assertEqual(len(self.ports.ledgers.load(self.where).transactions), 4)
+
+    def test_solde_de_depart_des_categories_ecrit_et_relu(self):
+        with_openings = ledger()
+        with_openings.set_opening_balance("Bazar", 700)
+        self.ports.ledgers.save(self.where, with_openings)
+        self.assertEqual(self.query("SELECT name, initial_balance FROM category ORDER BY name"),
+                         [("Bazar", 700), ("Loyer", 0)])
+        self.assertEqual(self.ports.ledgers.load(self.where).openings, {"Bazar": 700})
+        with_openings.set_opening_balance("Bazar", 0)
+        self.ports.ledgers.save(self.where, with_openings)
+        self.assertEqual(self.query("SELECT initial_balance FROM category WHERE name='Bazar'"), [(0,)])
 
     def test_supprimer_une_ligne_identique_n_en_retire_qu_une(self):
         self.ports.ledgers.save(self.where, ledger())

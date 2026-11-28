@@ -146,7 +146,7 @@ class WalletsUseCase(ManageWallets):
         ledger = content.ledger
         deposits = sum(t.amount for t in ledger.transactions if t.kind is Kind.DEPOSIT)
         expenses = sum(t.amount for t in ledger.transactions if t.kind is Kind.EXPENSE)
-        categories = tuple(CategoryInfo(c, ledger.category_usage(c), ledger.daily_budget(c))
+        categories = tuple(CategoryInfo(c, ledger.category_usage(c), ledger.daily_budget(c), ledger.opening_balance(c))
                            for c in ledger.categories)
         deduced = tuple(c for c in ledger.categories if c not in content.declared_categories)
         suggested = os.path.splitext(os.path.basename(source))[0]

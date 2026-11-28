@@ -15,6 +15,7 @@ class CategoryInfo:
     name: str
     usage: int           # nombre de transactions de la catégorie
     daily_budget: int    # 0 = pas de budget par jour
+    opening_balance: int = 0   # solde de départ de la catégorie
 
 
 @dataclass(frozen=True)

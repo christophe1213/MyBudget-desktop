@@ -170,13 +170,14 @@ class WalletsController(Controller, WalletsListener):
         sections = [TableSection(f"Transactions ({len(preview.transactions)})",
                                  ("Date", "Catégorie", "Type", "Libellé", "Montant"), tuple(rows),
                                  (95, 150, 90, 280, 120), (4,))]
-        categories = tuple(Row(str(i), (c.name, format_ar(c.daily_budget) if c.daily_budget else "—", c.usage,
+        categories = tuple(Row(str(i), (c.name, format_ar(c.daily_budget) if c.daily_budget else "—",
+                                        format_ar(c.opening_balance) if c.opening_balance else "—", c.usage,
                                         "déduite des transactions" if c.name in preview.deduced_categories
                                         else "feuille « Catégories »"))
                            for i, c in enumerate(preview.categories))
         sections.append(TableSection(f"Catégories ({len(categories)})",
-                                     ("Catégorie", "Budget par jour", "Transactions", "Origine"), categories,
-                                     (180, 140, 110, 260), (1, 2)))
+                                     ("Catégorie", "Budget par jour", "Solde de départ", "Transactions", "Origine"),
+                                     categories, (170, 130, 130, 100, 220), (1, 2, 3)))
         if preview.issues:
             problems = tuple(Row(str(i), (p.where, "" if p.line is None else p.line, p.message))
                              for i, p in enumerate(preview.issues))

@@ -1,4 +1,4 @@
-"""Page « Catégories » : ajouter, renommer, supprimer."""
+"""Page « Catégories » : ajouter, modifier, supprimer."""
 from __future__ import annotations
 
 from typing import Optional, Sequence
@@ -14,6 +14,7 @@ class CtkCategoryManagerView(CategoryManagerView):
     def __init__(self, parent):
         self._listener: Optional[CategoryManagerListener] = None
         self._new_name = ctk.StringVar()
+        self._new_balance = ctk.StringVar(value="0")
 
         add = card(parent)
         add.pack(fill="x", pady=(0, 14))
@@ -23,15 +24,20 @@ class CtkCategoryManagerView(CategoryManagerView):
         name = entry(row, self._new_name, 320)
         name.pack(side="left", padx=(0, 12))
         name.bind("<Return>", lambda _e: call(self._get, "on_add"))
+        label(row, "Solde actuel (Ar)", "muted").pack(side="left", padx=(0, 8))
+        balance = entry(row, self._new_balance, 140)
+        balance.pack(side="left", padx=(0, 12))
+        balance.bind("<Return>", lambda _e: call(self._get, "on_add"))
         button(row, "Ajouter", lambda: call(self._get, "on_add"), "primary", 110).pack(side="left")
 
         self._table = Table(parent, [Column("name", "Catégorie", 280), Column("count", "Transactions", 150, "e"),
-                                     Column("budget", "Budget / jour", 160, "e")])
+                                     Column("budget", "Budget / jour", 160, "e"),
+                                     Column("opening", "Solde de départ", 160, "e")])
         buttons = ctk.CTkFrame(parent, fg_color="transparent")
         buttons.pack(fill="x", pady=(12, 0))
-        button(buttons, "Renommer", lambda: call(self._get, "on_rename"), "secondary", 120).pack(side="left")
+        button(buttons, "Modifier…", lambda: call(self._get, "on_edit"), "secondary", 120).pack(side="left")
         button(buttons, "Supprimer", lambda: call(self._get, "on_delete"), "danger", 120).pack(side="left", padx=10)
-        label(parent, "Renommer met aussi à jour les transactions existantes. "
+        label(parent, "Modifier met aussi à jour les transactions existantes quand on renomme. "
                       "Une catégorie utilisée par des transactions ne peut pas être supprimée.",
               "muted", wraplength=900).pack(anchor="w", pady=(10, 0))
 
@@ -44,8 +50,12 @@ class CtkCategoryManagerView(CategoryManagerView):
     def get_new_name(self) -> str:
         return self._new_name.get()
 
+    def get_new_balance_text(self) -> str:
+        return self._new_balance.get()
+
     def clear_new_name(self) -> None:
         self._new_name.set("")
+        self._new_balance.set("0")
 
     def show_categories(self, rows: Sequence[Row]) -> None:
         self._table.show(rows)

@@ -12,10 +12,26 @@ class CategoriesUseCase(ManageCategories):
 
     def list_categories(self) -> list[CategoryInfo]:
         ledger = self._session.ledger
-        return [CategoryInfo(c, ledger.category_usage(c), ledger.daily_budget(c)) for c in ledger.categories]
+        return [CategoryInfo(c, ledger.category_usage(c), ledger.daily_budget(c), ledger.opening_balance(c))
+                for c in ledger.categories]
 
-    def add(self, name: str) -> None:
-        self._session.apply(lambda ledger: ledger.add_category(name))
+    def add(self, name: str, opening_balance: int = 0) -> None:
+        def mutate(ledger):
+            ledger.add_category(name)
+            ledger.set_opening_balance(name.strip(), opening_balance)
+        self._session.apply(mutate)
+
+    def update(self, name: str, new_name: str, daily_budget: int, opening_balance: int) -> None:
+        def mutate(ledger):
+            if new_name.strip() != name:
+                ledger.rename_category(name, new_name)
+            target = new_name.strip()
+            ledger.set_daily_budget(target, daily_budget)
+            ledger.set_opening_balance(target, opening_balance)
+        self._session.apply(mutate)
+
+    def openings_excess(self) -> int:
+        return self._session.ledger.openings_excess()
 
     def rename(self, old: str, new: str) -> None:
         self._session.apply(lambda ledger: ledger.rename_category(old, new))

@@ -48,7 +48,7 @@ def inspect_workbook(path: str) -> LedgerFileContent:
         raise StorageError(f"Impossible de lire {name} : {e}") from e
     try:
         issues: list[FileIssue] = []
-        declared, budgets = _categories(workbook, issues)
+        declared, budgets, openings = _categories(workbook, issues)
         initial = _initial_balance(workbook, issues)
         sheet = workbook["Transactions"] if "Transactions" in workbook.sheetnames else workbook.worksheets[0]
         transactions, ignored = _transactions(sheet, name, issues)
@@ -62,7 +62,7 @@ def inspect_workbook(path: str) -> LedgerFileContent:
                 canonical = known[t.category.casefold()] = t.category
                 categories.append(canonical)
             resolved.append(Transaction(t.date, canonical, t.kind, t.label, t.amount))
-        ledger = Ledger(resolved, initial, categories, budgets)
+        ledger = Ledger(resolved, initial, categories, budgets, openings)
         return LedgerFileContent(ledger, tuple(declared), tuple(issues), ignored)
     except StorageError:
         raise
@@ -116,18 +116,19 @@ def _transactions(sheet, file_name: str, issues: list[FileIssue]) -> tuple[list[
         rows.close()
 
 
-def _categories(workbook, issues: list[FileIssue]) -> tuple[list[str], dict[str, int]]:
+def _categories(workbook, issues: list[FileIssue]) -> tuple[list[str], dict[str, int], dict[str, int]]:
     if "Catégories" not in workbook.sheetnames:
-        return [], {}
+        return [], {}, {}
     rows = workbook["Catégories"].iter_rows(values_only=True)
     try:
         header = next(rows, None) or ()
         columns = {normalize_header(h): i for i, h in enumerate(header)}
         if "categorie" not in columns:
             issues.append(FileIssue("Catégories", 1, "colonne « categorie » absente : feuille ignorée"))
-            return [], {}
+            return [], {}, {}
         names: list[str] = []
         budgets: dict[str, int] = {}
+        openings: dict[str, int] = {}
         for line, row in enumerate(rows, start=2):
             i = columns["categorie"]
             name = str(row[i] or "").strip() if len(row) > i else ""
@@ -137,16 +138,18 @@ def _categories(workbook, issues: list[FileIssue]) -> tuple[list[str], dict[str,
                 issues.append(FileIssue("Catégories", line, f"catégorie « {name} » en double : ligne ignorée"))
                 continue
             names.append(name)
-            j = columns.get("budget_jour")
-            raw = row[j] if j is not None and len(row) > j else None
-            if raw in _BLANK:
-                continue
-            budget = _whole(raw)
-            if budget is None or budget < 0:
-                issues.append(FileIssue("Catégories", line, f"budget par jour invalide ({raw!r}) : ramené à 0"))
-            elif budget > 0:
-                budgets[name] = budget
-        return names, budgets
+            for column, label, target in (("budget_jour", "budget par jour", budgets),
+                                          ("solde_depart", "solde de départ", openings)):
+                j = columns.get(column)
+                raw = row[j] if j is not None and len(row) > j else None
+                if raw in _BLANK:
+                    continue
+                value = _whole(raw)
+                if value is None or value < 0:
+                    issues.append(FileIssue("Catégories", line, f"{label} invalide ({raw!r}) : ramené à 0"))
+                elif value > 0:
+                    target[name] = value
+        return names, budgets, openings
     finally:
         rows.close()
 

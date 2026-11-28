@@ -24,7 +24,7 @@ class CategoryBalance:
     deposits: int
     expenses: int
     net: int
-    balance: int          # dépôts - dépenses cumulés de la catégorie (le solde initial n'en fait pas partie)
+    balance: int          # solde de départ + dépôts - dépenses cumulés de la catégorie
 
 
 class BalanceCalculator:
@@ -50,7 +50,7 @@ class BalanceCalculator:
         flows: dict = defaultdict(lambda: [0, 0])
         for t in ledger.transactions:
             flows[(t.category, t.date)][0 if t.kind is Kind.DEPOSIT else 1] += t.amount
-        running: dict = defaultdict(int)
+        running: dict = defaultdict(int, ledger.openings)
         rows = []
         for (category, day) in sorted(flows):
             deposits, expenses = flows[(category, day)]

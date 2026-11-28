@@ -23,8 +23,9 @@ class FlowTest(unittest.TestCase):
     def stored(self, location="principal"):
         return self.ports.ledgers.stored[location]
 
-    def add_category(self, name):
+    def add_category(self, name, balance="0"):
         self.ui.categories.get_new_name.return_value = name
+        self.ui.categories.get_new_balance_text.return_value = balance
         self.ui.categories.set_listener.call_args[0][0].on_add()
 
     def add_transaction(self, date, category, kind, label, amount):
@@ -84,8 +85,8 @@ class FlowTest(unittest.TestCase):
         self.add_transaction("01/09/2026", "bazar", "dépense", "x", "100")
         listener = self.listener(self.ui.categories)
         self.ui.categories.get_selected_id.return_value = "0"            # « bazar » (triées)
-        self.ui.dialogs.ask_text.return_value = "marché"
-        listener.on_rename()
+        self.ui.dialogs.ask_values.return_value = ["marché", "0", "0"]
+        listener.on_edit()
         self.assertEqual(self.stored().transactions[0].category, "marché")
         self.ui.categories.get_selected_id.return_value = "0"            # « marché » est utilisée
         listener.on_delete()

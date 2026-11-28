@@ -138,10 +138,18 @@ class ManageCategories(ABC):
     def list_categories(self) -> list[CategoryInfo]: ...
 
     @abstractmethod
-    def add(self, name: str) -> None: ...
+    def add(self, name: str, opening_balance: int = 0) -> None: ...
 
     @abstractmethod
     def rename(self, old: str, new: str) -> None: ...
+
+    @abstractmethod
+    def update(self, name: str, new_name: str, daily_budget: int, opening_balance: int) -> None:
+        """Modifie une catégorie : nom, budget par jour et solde de départ (une seule validation, tout ou rien)."""
+
+    @abstractmethod
+    def openings_excess(self) -> int:
+        """De combien les soldes de départ des catégories dépassent le solde initial du portefeuille (0 si non)."""
 
     @abstractmethod
     def remove(self, name: str) -> None: ...
