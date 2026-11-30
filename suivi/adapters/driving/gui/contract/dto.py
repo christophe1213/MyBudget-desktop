@@ -130,6 +130,18 @@ class ExpenseForm:
     label: str
 
 
+QUICK_EXPENSE, QUICK_DEPOSIT = "Dépense", "Versement"
+QUICK_KINDS = (QUICK_EXPENSE, QUICK_DEPOSIT)
+
+
+@dataclass(frozen=True)
+class QuickEntryForm:
+    """Saisie rapide du récapitulatif : la date du jour et le budget par défaut sont pris par l'application."""
+    label: str
+    amount: str
+    kind: str           # QUICK_EXPENSE ou QUICK_DEPOSIT
+
+
 @dataclass(frozen=True)
 class DepositForm:
     date: str

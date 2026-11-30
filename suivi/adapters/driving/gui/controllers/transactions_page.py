@@ -8,7 +8,7 @@ from .....application.ports.inbound import EventSource, ManageTransactionsPage, 
 from .....domain.model.errors import DomainError
 from .....domain.model.transaction import Kind
 from .....domain.services.transaction_ops import BasketLine, Operation, TransferLine
-from ..contract.dto import ALL, Row
+from ..contract.dto import ALL, QUICK_DEPOSIT, Row
 from ..contract.interfaces import Dialogs, TransactionsPageListener, TransactionsPageView
 from ..formatting import format_ar, format_date, format_month, format_percent
 from ..parsing import InvalidInput, parse_amount, parse_date, parse_non_negative_int
@@ -291,6 +291,21 @@ class TransactionsPageController(Controller, TransactionsPageListener):
         self._view.show_screen("review")
 
     # ---- récapitulatif -----------------------------------------------------------------------------------------
+    def on_add_quick(self) -> None:
+        """Saisie rapide : une dépense (budget par défaut) ou un versement (tout au budget par défaut), daté du jour.
+        On reste sur le récapitulatif pour enchaîner les saisies ; les cas détaillés passent par les formulaires."""
+        with self.guard("Saisie invalide"):
+            form = self._view.get_quick_form()
+            amount = parse_amount(form.amount)
+            today = dt.date.today()
+            if form.kind == QUICK_DEPOSIT:
+                self._page.add_deposit(today, form.label, amount, [])
+            else:
+                self._page.add_expense(today, self._page.default_budget(), form.label, amount)
+            self._view.clear_quick_form()
+            self._show_pending()
+            self._show_baskets()
+
     def on_edit_pending(self) -> None:
         ids = self._view.get_pending_selection()
         if len(ids) != 1:

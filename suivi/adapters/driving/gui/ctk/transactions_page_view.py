@@ -4,7 +4,10 @@ récapitulatif avec vérification du solde.
 C'est une vue passive : elle affiche ce que le contrôleur lui donne et lit ses formulaires. La seule logique ici est
 la navigation entre les écrans :
 
-    liste ──► choix de l'opération ──► détails (dépense | versement | transfert) ──► récapitulatif ──► liste
+    liste ──► récapitulatif (saisie rapide d'une dépense ou d'un versement, bouton « Transfert ») ──► liste
+
+Les formulaires détaillés (choix de l'opération, dépense, versement, transfert) s'ouvrent depuis le récapitulatif ;
+leur bouton « Retour » ramène à l'écran d'où l'on vient.
 """
 from __future__ import annotations
 
@@ -13,13 +16,15 @@ from typing import Callable, Optional, Sequence
 
 import customtkinter as ctk
 
-from ..contract.dto import ALL, KIND_FILTERS, DepositForm, ExpenseForm, PageFilter, Row, TransferForm
+from ..contract.dto import (ALL, KIND_FILTERS, QUICK_EXPENSE, QUICK_KINDS, DepositForm, ExpenseForm, PageFilter,
+                            QuickEntryForm, Row, TransferForm)
 from ..contract.interfaces import TransactionsPageListener, TransactionsPageView
 from . import theme as t
-from .widgets import Column, Table, button, call, card, combo, entry, field, label, segmented, tinted
+from .widgets import Column, Table, button, call, card, combo, date_entry, entry, field, label, segmented, tinted
 
 _STEPS = ("1 · Opération", "2 · Détails", "3 · Récapitulatif")
 BY_BUDGET = "Oui, par budget"
+DATE = object()     # dans `_inputs` : champ de date avec calendrier
 _TONES = {"none": (t.SURFACE, t.MUTED), "ok": (t.GREEN_LIGHT, t.GREEN), "bad": (t.RED_LIGHT, t.RED)}
 
 _HISTORY_COLUMNS = (Column("date", "Date", 100), Column("type", "Type", 100), Column("budget", "Budget", 160),
@@ -98,7 +103,7 @@ class _Popup:
 
 def _inputs(parent, *specs) -> list:
     """Une ligne de champs « légende au-dessus » : (légende, variable, choix) ; avec des choix (même vides) = liste
-    déroulante. Retourne les champs créés, dans l'ordre."""
+    déroulante, avec DATE = champ de date à calendrier. Retourne les champs créés, dans l'ordre."""
     row = ctk.CTkFrame(parent, fg_color="transparent")
     row.pack(fill="x", padx=20, pady=(0, 14))
     widgets = []
@@ -106,8 +111,12 @@ def _inputs(parent, *specs) -> list:
         row.grid_columnconfigure(column, weight=1, uniform="inputs")
         holder = field(row, caption)
         holder.grid(row=0, column=column, sticky="ew", padx=(0, 14) if column < len(specs) - 1 else 0)
-        widget = combo(holder, variable, 10, values=choices) if choices is not None else entry(holder, variable, 10)
-        widget.pack(fill="x")
+        if choices is DATE:
+            widget = date_entry(holder, variable, 10)
+            widget.pack(fill="x", ipady=5)        # même hauteur que les autres champs
+        else:
+            widget = combo(holder, variable, 10, values=choices) if choices is not None else entry(holder, variable, 10)
+            widget.pack(fill="x")
         widgets.append(widget)
     return widgets
 
@@ -117,6 +126,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._listener: Optional[TransactionsPageListener] = None
         self.current = ""
         self._screens: dict[str, ctk.CTkFrame] = {}
+        self._form_origin = "choice"       # écran où ramène « Retour » dans un formulaire détaillé
         today = datetime.now().strftime("%d/%m/%Y")
         var = ctk.StringVar
         self._wallet = var()
@@ -128,6 +138,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._t_date, self._t_amount, self._t_target, self._t_fee = var(value=today), var(), var(), var()
         self._t_fee_budget, self._t_mode, self._t_source, self._t_line = var(), var(value="Non"), var(), var()
         self._t_receiver = var()
+        self._q_label, self._q_amount, self._q_kind = var(), var(), var(value=QUICK_EXPENSE)
         self._real = var()
         for variable in (self._f_kind, self._f_budget, self._f_start, self._f_end, self._f_text):
             variable.trace_add("write", lambda *_: call(self._get, "on_filter_changed"))
@@ -165,6 +176,16 @@ class CtkTransactionsPageView(TransactionsPageView):
 
     def _go(self, name: str) -> Callable[[], None]:
         return lambda: self._show(name)
+
+    def _go_form(self, name: str) -> Callable[[], None]:
+        """Ouvre un écran de formulaire en retenant l'écran de départ, où ramènera « Retour »."""
+        def open_form() -> None:
+            self._form_origin = self.current
+            self._show(name)
+        return open_form
+
+    def _back_from_form(self) -> None:
+        self._show(self._form_origin)
 
     def set_listener(self, listener: TransactionsPageListener) -> None:
         self._listener = listener
@@ -231,7 +252,7 @@ class CtkTransactionsPageView(TransactionsPageView):
     # ---- écran 1 : liste des transactions --------------------------------------------------------------------------
     def _build_list(self, screen) -> None:
         self._list_subtitle = _screen_header(screen, "Transactions", "", ("+ Nouvelle transaction",
-                                                                          self._go("choice"), "primary"))
+                                                                          self._go("review"), "primary"))
         kpis = ctk.CTkFrame(screen, fg_color="transparent")
         kpis.pack(fill="x", pady=(0, 14))
         self._kpi_balance, self._kpi_entries, self._kpi_exits = _kpi(kpis), _kpi(kpis, t.GREEN), _kpi(kpis, t.RED)
@@ -304,7 +325,7 @@ class CtkTransactionsPageView(TransactionsPageView):
                 anchor="w", padx=20, pady=(18, 0))
             label(box, title, "heading").pack(anchor="w", padx=20)
             label(box, text, "muted", wraplength=210).pack(anchor="w", padx=20, pady=(0, 14))
-            button(box, "Choisir", self._go(target), "secondary").pack(fill="x", padx=20, pady=(0, 18))
+            button(box, "Choisir", self._go_form(target), "secondary").pack(fill="x", padx=20, pady=(0, 18))
 
     # ---- écran 3 : détails d'une dépense ------------------------------------------------------------------------------
     def _build_expense(self, screen) -> None:
@@ -313,7 +334,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         form = card(screen)
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
-        _inputs(form, ("Date", self._e_date, None), ("Montant (Ar)", self._e_amount, None))
+        _inputs(form, ("Date", self._e_date, DATE), ("Montant (Ar)", self._e_amount, None))
         self._e_budget_combo = _inputs(form, ("Catégorie de budget", self._e_budget, ()),
                                        ("Libellé", self._e_label, None))[0]
         self._form_footer(form, "Ajouter à la liste", "on_add_expense")
@@ -332,7 +353,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         form = card(screen)
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
-        _inputs(form, ("Date", self._d_date, None), ("Montant versé (Ar)", self._d_total, None),
+        _inputs(form, ("Date", self._d_date, DATE), ("Montant versé (Ar)", self._d_total, None),
                 ("Libellé", self._d_label, None))
         label(form, "Panier de budgets : ajoutez les budgets à alimenter. Suggestion = coût par jour × jours − solde "
                     "restant, modifiable.", "muted", wraplength=720).pack(anchor="w", padx=20, pady=(0, 8))
@@ -379,7 +400,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         form = card(screen)
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
-        _inputs(form, ("Date", self._t_date, None), ("Montant à transférer (Ar)", self._t_amount, None))
+        _inputs(form, ("Date", self._t_date, DATE), ("Montant à transférer (Ar)", self._t_amount, None))
         self._t_target_combo = _inputs(form, ("Portefeuille destinataire", self._t_target, ()),
                                        ("Frais (Ar)", self._t_fee, None))[0]
         self._t_fee_combo = _inputs(form, ("Budget qui paie les frais", self._t_fee_budget, ()))[0]
@@ -439,12 +460,12 @@ class CtkTransactionsPageView(TransactionsPageView):
         foot = ctk.CTkFrame(form, fg_color="transparent")
         foot.pack(fill="x", padx=20, pady=(0, 18))
         button(foot, submit_text, self._act(method), "primary", 190).pack(side="right")
-        button(foot, "Retour", self._go("choice"), "secondary", 110).pack(side="right", padx=(0, 10))
+        button(foot, "Retour", self._back_from_form, "secondary", 110).pack(side="right", padx=(0, 10))
 
     # ---- écran 4 : récapitulatif et vérification du solde ----------------------------------------------------------
     def _build_review(self, screen) -> None:
-        _screen_header(screen, "Récapitulatif", "Étape 3 sur 3 · vérifiez avant d'enregistrer")
-        _stepper(screen, 3)
+        _screen_header(screen, "Récapitulatif", "Saisissez, vérifiez, puis enregistrez",
+                       ("← Retour aux transactions", self._go("list"), "secondary"))
         columns = ctk.CTkFrame(screen, fg_color="transparent")
         columns.pack(fill="x")
         columns.grid_columnconfigure(0, weight=1)
@@ -452,13 +473,12 @@ class CtkTransactionsPageView(TransactionsPageView):
 
         left = ctk.CTkFrame(columns, fg_color="transparent")
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
+        self._build_quick_entry(left)
         head = ctk.CTkFrame(left, fg_color="transparent")
         head.pack(fill="x", pady=(0, 8))
         self._pending_title = label(head, "", "heading")
         self._pending_title.pack(side="left")
-        for caption, target, width in (("⇄ Transfert", "transfer", 140), ("+ Versement", "deposit", 140),
-                                       ("− Dépense", "expense", 130)):
-            button(head, caption, self._go(target), "secondary", width).pack(side="right", padx=(8, 0))
+        button(head, "⇄ Transfert", self._go_form("transfer"), "secondary", 140).pack(side="right")
         self._pending = Table(left, _PENDING_COLUMNS, height=5)
         buttons = ctk.CTkFrame(left, fg_color="transparent")
         buttons.pack(fill="x", pady=(8, 0))
@@ -489,6 +509,36 @@ class CtkTransactionsPageView(TransactionsPageView):
         button(check, "Créer un ajustement", self._act("on_adjust"), "secondary").pack(fill="x", padx=16, pady=(6, 0))
         button(check, "Valider quand même", self._act("on_validate_anyway"), "secondary").pack(
             fill="x", padx=16, pady=(6, 16))
+
+    def _build_quick_entry(self, parent) -> None:
+        """Saisie rapide : libellé, montant, dépense ou versement. Entrée valide ; les champs se vident pour enchaîner."""
+        box = card(parent)
+        box.pack(fill="x", pady=(0, 14))
+        label(box, "Saisie rapide", "heading").pack(anchor="w", padx=16, pady=(12, 0))
+        label(box, "Date du jour, budget par défaut. Autre date ou autre budget : « Ajouter une transaction "
+                   "oubliée ».", "muted", wraplength=520).pack(anchor="w", padx=16, pady=(0, 8))
+        row = ctk.CTkFrame(box, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(0, 14))
+        add = self._act("on_add_quick")
+        for caption, width, variable, attribute in (("Libellé", 210, self._q_label, "_q_label_entry"),
+                                                    ("Montant (Ar)", 120, self._q_amount, "_q_amount_entry")):
+            holder = field(row, caption)
+            holder.pack(side="left", padx=(0, 10))
+            widget = self._keep(attribute, entry(holder, variable, width))
+            widget.pack(anchor="w")
+            widget.bind("<Return>", lambda _event: add())
+        holder = field(row, "Type")
+        holder.pack(side="left", padx=(0, 10))
+        segmented(holder, self._q_kind, QUICK_KINDS, 190).pack(anchor="w")
+        button(row, "+ Ajouter", add, "primary", 110).pack(side="left", pady=(22, 0))
+
+    def get_quick_form(self) -> QuickEntryForm:
+        return QuickEntryForm(self._q_label.get(), self._q_amount.get(), self._q_kind.get())
+
+    def clear_quick_form(self) -> None:
+        self._q_label.set("")
+        self._q_amount.set("")
+        self._q_label_entry.focus_set()
 
     def show_pending(self, title: str, rows: Sequence[Row]) -> None:
         self._pending_title.configure(text=title)

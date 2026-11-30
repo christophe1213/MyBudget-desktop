@@ -53,6 +53,20 @@ def entry(parent, variable, width: int = 140) -> ctk.CTkEntry:
                         border_color=t.BORDER, fg_color=t.WHITE, text_color=t.TEXT, font=t.font(13))
 
 
+def date_entry(parent, variable, width: int = 140):
+    """Champ de date JJ/MM/AAAA avec calendrier déroulant (tkcalendar) : choisir un jour évite les fautes de frappe.
+
+    Une date invalide saisie à la main est remplacée par la dernière date valide quand le champ perd le focus.
+    Sans tkcalendar (ou sans ses données de langue), on retombe sur un champ de saisie simple : l'application
+    démarre quand même. Le champ lit et écrit la même variable que `entry`, le reste du code n'y voit rien."""
+    try:
+        from tkcalendar import DateEntry
+        return DateEntry(parent, textvariable=variable, date_pattern="dd/mm/yyyy", locale="fr_FR",
+                         firstweekday="monday", width=max(8, width // 9), state="normal")
+    except Exception:       # bibliothèque absente, sans tkinter, ou langue inconnue de babel
+        return entry(parent, variable, width)
+
+
 def combo(parent, variable, width: int = 170, command: Optional[Callable[[str], None]] = None,
           values: Sequence[str] = ()) -> ctk.CTkComboBox:
     return ctk.CTkComboBox(

@@ -19,7 +19,7 @@ RULES = {
     "suivi.adapters.driven": (("suivi.domain", "suivi.application", "suivi.adapters.driven"),
                               ("openpyxl", "sqlmodel", "sqlalchemy", "pydantic")),
     "suivi.adapters.driving": (("suivi.domain", "suivi.application", "suivi.adapters.driving"),
-                               ("tkinter", "customtkinter", "PIL", "qrcode")),
+                               ("tkinter", "customtkinter", "tkcalendar", "PIL", "qrcode")),
 }
 
 
@@ -71,7 +71,7 @@ class ArchitectureTest(unittest.TestCase):
             top = target.split(".")[0]
             if top == "tkinter":
                 return not module.startswith(("suivi.adapters.driving.gui.tk", "suivi.adapters.driving.gui.ctk"))
-            if top == "customtkinter":
+            if top in ("customtkinter", "tkcalendar"):      # calendrier des champs de date : interface ctk seulement
                 return not module.startswith("suivi.adapters.driving.gui.ctk")
             if top in ("sqlmodel", "sqlalchemy", "pydantic"):   # ORM : confiné à l'adaptateur des comptes
                 return not module.startswith("suivi.adapters.driven.sqlmodel_auth")

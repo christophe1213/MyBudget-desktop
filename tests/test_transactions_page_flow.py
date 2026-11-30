@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from suivi.adapters.driven.wiring import sqlite_ports
-from suivi.adapters.driving.gui.contract.dto import ALL, DepositForm, ExpenseForm, PageFilter, TransferForm
+from suivi.adapters.driving.gui.contract.dto import (ALL, QUICK_DEPOSIT, QUICK_EXPENSE, DepositForm, ExpenseForm,
+                                                     PageFilter, QuickEntryForm, TransferForm)
 from suivi.adapters.driving.gui.contract.interfaces import Dialogs, TransactionsPageView
 from suivi.application.errors import StorageError
 from suivi.application.use_cases.transactions_page import DEFAULT_BUDGET
@@ -116,6 +117,44 @@ class PageFlowTest(unittest.TestCase):
         self.view.show_draft_banner.assert_called_with(0)
         self.view.show_screen.assert_called_with("list")
         self.ui.dialogs.info.assert_called_once()
+
+    # ---- saisie rapide du récapitulatif ----------------------------------------------------------------------
+    def quick(self, label="taxi", amount="1 200", kind=QUICK_EXPENSE):
+        self.view.get_quick_form.return_value = QuickEntryForm(label, amount, kind)
+        self.page.on_add_quick()
+
+    def pending_rows(self):
+        return [(l.transaction.date, l.transaction.category, l.transaction.kind, l.transaction.label,
+                 l.transaction.amount) for l in self._page_use_case().pending()]
+
+    def test_saisie_rapide_depense_date_du_jour_et_budget_par_defaut(self):
+        self.quick()
+        self.assertEqual(self.pending_rows(), [(dt.date.today(), DEFAULT_BUDGET, Kind.EXPENSE, "taxi", 1200)])
+        self.view.clear_quick_form.assert_called_once()
+        self.view.show_draft_banner.assert_called_with(1)
+        self.assertNotIn(("review",), [c.args for c in self.view.show_screen.call_args_list])   # on reste en place
+        self.assertEqual(len(self.stored().transactions), 4)                                  # rien d'enregistré
+
+    def test_saisie_rapide_versement_va_au_budget_par_defaut(self):
+        self.quick("prime", "50 000", QUICK_DEPOSIT)
+        self.assertEqual(self.pending_rows(), [(dt.date.today(), DEFAULT_BUDGET, Kind.DEPOSIT, "prime", 50000)])
+
+    def test_saisies_rapides_enchainees_puis_enregistrees(self):
+        self.quick("pain", "500")
+        self.quick("salaire", "10 000", QUICK_DEPOSIT)
+        self.quick("bus", "300")
+        self.assertEqual(len(self.pending_rows()), 3)
+        self.assertEqual(self.view.clear_quick_form.call_count, 3)
+        self.page.on_validate()
+        self.assertEqual(total(self.stored()), 61500 - 500 + 10000 - 300)
+
+    def test_saisie_rapide_invalide_est_refusee_sans_vider_le_formulaire(self):
+        self.quick(amount="0")
+        self.quick(amount="abc")
+        self.quick(amount="")
+        self.assertEqual(self.ui.dialogs.warning.call_count, 3)
+        self.assertEqual(self.pending_rows(), [])
+        self.view.clear_quick_form.assert_not_called()
 
     def test_saisies_invalides(self):
         self.expense(amount="0")
@@ -345,6 +384,47 @@ class PageWithRealViewTest(unittest.TestCase):
             self.assertEqual([(t.kind, t.amount) for t in stored.transactions],
                              [(Kind.EXPENSE, 1500), (Kind.DEPOSIT, 10000)])
             self.assertEqual(stored.transactions[1].category, DEFAULT_BUDGET)
+        forget_gui_modules()
+
+    def test_navigation_nouvelle_transaction_saisie_rapide_et_retours(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            dialogs = MagicMock(spec=Dialogs)
+            dialogs.confirm.return_value = True
+            ui.dialogs = dialogs
+            ports = sqlite_ports(folder)
+            app = build_application(ui, ports, folder, "Test")
+            app.start()
+            page = ui.transactions_page
+            self.assertEqual(page.current, "list")
+
+            page._go("review")()                                     # « + Nouvelle transaction » mène au récapitulatif
+            self.assertEqual(page.current, "review")
+            page._q_label.set("riz"), page._q_amount.set("1 500")
+            page._listener.on_add_quick()                            # saisie rapide : on reste sur le récapitulatif
+            self.assertEqual(page.current, "review")
+            self.assertEqual((page._q_label.get(), page._q_amount.get()), ("", ""))
+            page._q_kind.set(QUICK_DEPOSIT), page._q_label.set("paie"), page._q_amount.set("9 000")
+            page._listener.on_add_quick()
+            self.assertEqual(len(ports.ledgers.load(ports.registry.load().active_ref.location).transactions), 0)
+
+            page._go_form("transfer")()                              # le transfert s'ouvre depuis le récapitulatif…
+            self.assertEqual(page.current, "transfer")
+            page._back_from_form()                                   # …et « Retour » y ramène
+            self.assertEqual(page.current, "review")
+            page._go("list")()                                       # « ← Retour aux transactions »
+            self.assertEqual(page.current, "list")
+            page._go("review")(), page._go_form("choice")()          # « Ajouter une transaction oubliée »
+            page._go_form("expense")()
+            page._back_from_form()
+            self.assertEqual(page.current, "choice")
+            page._listener.on_validate()
+            stored = ports.ledgers.load(ports.registry.load().active_ref.location)
+            self.assertEqual([(t.kind, t.amount, t.date) for t in stored.transactions],
+                             [(Kind.EXPENSE, 1500, dt.date.today()), (Kind.DEPOSIT, 9000, dt.date.today())])
         forget_gui_modules()
 
 

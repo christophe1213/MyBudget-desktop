@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
 from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FieldSpec, FlowChartData, PageFilter,
-                  PieData, Row, Tab, TableSection, TransactionForm, TransferForm)
+                  PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
 
 
 # ---------------------------------------------------------------- services transverses
@@ -195,6 +195,10 @@ class TransactionsPageListener(ABC):
     def on_add_transfer(self) -> None: ...
 
     @abstractmethod
+    def on_add_quick(self) -> None:
+        """Saisie rapide du récapitulatif : une dépense ou un versement simple, daté d'aujourd'hui."""
+
+    @abstractmethod
     def on_edit_pending(self) -> None: ...
 
     @abstractmethod
@@ -304,6 +308,13 @@ class TransactionsPageView(ABC):
 
     @abstractmethod
     def get_pending_selection(self) -> list[str]: ...
+
+    @abstractmethod
+    def get_quick_form(self) -> QuickEntryForm: ...
+
+    @abstractmethod
+    def clear_quick_form(self) -> None:
+        """Vide le libellé et le montant (pour enchaîner les saisies) et remet le curseur sur le libellé."""
 
     @abstractmethod
     def get_real_balance_text(self) -> str: ...

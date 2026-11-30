@@ -1,7 +1,7 @@
 # Suivi des transactions — architecture hexagonale (ports & adaptateurs)
 
 ```
-pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel
+pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel + tkcalendar
 python main.py                       # écran de connexion, puis l'application (données dans repere.db, SQLite)
 python main.py --no-auth             # sans écran de connexion (développement)
 python main.py --classic             # interface tkinter classique (sans connexion)
@@ -63,7 +63,7 @@ uniquement par des **ports** (interfaces). Les **adaptateurs** branchent une tec
 | `suivi/application/ports/outbound.py` | **Ports sortants** : ce dont elle a besoin (`LedgerRepository`, `WalletRegistry`, `Clock`…) | domaine |
 | `suivi/application/use_cases/`, `session.py` | Cas d'usage : orchestrent le domaine à travers les ports | domaine, application |
 | `suivi/adapters/driven/` | Adaptateurs pilotés : `sqlite/` (stockage par défaut), `excel/` (ancien stockage, import / export), `migration.py`, système | domaine, application, `openpyxl` |
-| `suivi/adapters/driving/gui/` | Adaptateur pilotant : `contract/` (contrats des vues), `controllers/` (sans aucune bibliothèque graphique), `chart_painter.py` (graphique partagé), `ctk/` (**interface customtkinter**), `tk/` (interface tkinter classique) | domaine, application ; `customtkinter` dans `ctk/` seulement, `tkinter` dans `tk/` et `ctk/` |
+| `suivi/adapters/driving/gui/` | Adaptateur pilotant : `contract/` (contrats des vues), `controllers/` (sans aucune bibliothèque graphique), `chart_painter.py` (graphique partagé), `ctk/` (**interface customtkinter**), `tk/` (interface tkinter classique) | domaine, application ; `customtkinter` et `tkcalendar` (calendrier des champs de date) dans `ctk/` seulement, `tkinter` dans `tk/` et `ctk/` |
 | `suivi/bootstrap.py`, `main.py` | Racine de composition : seul endroit qui assemble les classes concrètes | tout |
 
 Une transaction suit ce chemin : **vue** → **contrôleur** → **port entrant** → **cas d'usage** → **domaine**,
