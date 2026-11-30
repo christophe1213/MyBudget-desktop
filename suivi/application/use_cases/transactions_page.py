@@ -12,7 +12,7 @@ from ...domain.services import transaction_ops as ops
 from ...domain.services.balances import BalanceCalculator
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
 from ..dto import PageSummary, PendingLine
-from ..errors import StorageError
+from ..errors import CoverNeeded, StorageError
 from ..events import Event, EventEmitter
 from ..ports.inbound import ManageTransactionsPage, ManageWallets
 from ..ports.outbound import Clock, LedgerRepository
@@ -120,15 +120,27 @@ class TransactionsPageUseCase(ManageTransactionsPage):
         self._add(plan.transactions)
         return plan.rest
 
+    def _remaining(self) -> dict[str, int]:
+        """Solde de chaque budget du portefeuille actif, brouillon compris (les lignes des autres portefeuilles
+        n'y comptent pas)."""
+        remaining = dict(ops.category_remaining(self._session.ledger))
+        for line in self._draft():
+            if not line.wallet:
+                t = line.transaction
+                remaining[t.category] = remaining.get(t.category, 0) + t.signed_amount
+        return remaining
+
     def add_transfer(self, day: dt.date, amount: int, fee: int, wallet: str, lines: list[TransferLine],
-                     fee_category: Optional[str] = None) -> int:
+                     fee_category: Optional[str] = None, confirm_cover: bool = False) -> int:
         target = self._other_ledger(wallet)
         source = self._session.ledger
         available = self._balances.total(source) + sum(
             l.transaction.signed_amount for l in self._draft() if not l.wallet)
         plan = ops.plan_transfer(day, amount, fee, available, self._wallets.active_name(), wallet,
                                  self._known(), target.categories + [DEFAULT_BUDGET], DEFAULT_BUDGET,
-                                 DEFAULT_BUDGET, lines, fee_category)
+                                 DEFAULT_BUDGET, lines, fee_category, self._remaining())
+        if plan.covers and not confirm_cover:
+            raise CoverNeeded(plan.covers)
         group = next(self._groups)
         self._draft().extend([PendingLine(group, "", t) for t in plan.outgoing]
                              + [PendingLine(group, wallet, t) for t in plan.incoming])

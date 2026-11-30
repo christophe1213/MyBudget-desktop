@@ -116,7 +116,17 @@ sorties du mois, filtres, historique, détail d'un versement), **choix** de l'op
 (panier de budgets : suggestion = coût par jour × jours − reste), **transfert** (vers un autre portefeuille, avec frais,
 éventuellement budget par budget) et **récapitulatif** (vérification du solde réel, ajustement).
 
-Le récapitulatif a trois boutons directs, **− Dépense**, **+ Versement** et **⇄ Transfert**. Dans un transfert « par
+« + Nouvelle transaction » ouvre directement le récapitulatif : une **saisie rapide** (libellé, montant, dépense ou
+versement ; date du jour et budget par défaut) et le bouton **⇄ Transfert** ; « Retour » ramène à la liste.
+
+Les **frais** d'un transfert sont une option (« Avec frais ») : le destinataire reçoit le montant complet et les
+frais sortent du budget choisi. Un budget qui ne contient pas assez n'est jamais mis en négatif : le manque est
+pris sur d'autres budgets du portefeuille d'origine, choisis automatiquement (un budget qui couvre tout le manque,
+le plus riche d'abord ; sinon plusieurs), après confirmation. Exemple : retirer 14 000 Ar pour « Transport » avec
+12 000 Ar dans ce budget = 12 000 Ar de « Transport » + 2 000 Ar d'un autre budget. Si rien ne suffit, le transfert
+est refusé avec le manque exact (règle : `domain/services/transfer_cover.py`).
+
+Dans un transfert « par
 budget », chaque ligne choisit un **budget source** (portefeuille ouvert) ET un **budget récepteur** (portefeuille
 destinataire ; présélectionné : le budget du même nom, sinon « Budget par défaut »). Une opération déjà enregistrée se
 supprime depuis la liste (« Supprimer la ligne sélectionnée »).

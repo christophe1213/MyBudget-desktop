@@ -88,7 +88,7 @@ class ReceiverBudgetTest(unittest.TestCase):
         self.assertEqual(sorted(arrived), sorted([("Transport", 5000), (DEFAULT_BUDGET, 15000)]))
         left = [(t.category, t.amount) for t in self.ports.ledgers.stored["principal"].transactions
                 if t.label == "Transfert vers Espèces"]
-        self.assertEqual(sorted(left), sorted([("Nourriture", 5000), (DEFAULT_BUDGET, 15000)]))
+        self.assertEqual(sorted(left), sorted([("Nourriture", 5000), ("Loyer", 15000)]))   # budget par défaut vide
 
     def test_budget_recepteur_vide_garde_le_comportement_automatique(self):
         self.form(target_budget="")

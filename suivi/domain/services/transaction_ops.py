@@ -12,12 +12,13 @@ from __future__ import annotations
 import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Iterable, Optional, Sequence
+from typing import Iterable, Mapping, Optional, Sequence
 
 from ..model.errors import DomainError
 from ..model.ledger import Ledger
 from ..model.period import Period
 from ..model.transaction import Kind, Transaction
+from .transfer_cover import Coverage, cover
 
 DEFAULT_CRITICAL_DAYS = 3          # un budget est « critique » s'il couvre moins de 3 jours
 DEPOSIT_TITLE, EXPENSE_TITLE = "Versement", "Dépense"
@@ -208,16 +209,22 @@ class TransferPlan:
     outgoing: tuple[Transaction, ...]    # à enregistrer dans le portefeuille d'origine (dépenses, frais compris)
     incoming: tuple[Transaction, ...]    # à enregistrer dans le portefeuille destinataire (dépôts)
     rest: int                            # part non détaillée, prise sur / versée dans les budgets par défaut
+    covers: tuple[Coverage, ...] = ()    # prélèvements complétés par d'autres budgets (à faire confirmer)
 
 
 def plan_transfer(day: dt.date, amount: int, fee: int, available: int, source_wallet: str, target_wallet: str,
                   source_known: Iterable[str], target_known: Iterable[str], source_default: str,
                   target_default: str, lines: Sequence[TransferLine] = (),
-                  fee_category: Optional[str] = None) -> TransferPlan:
+                  fee_category: Optional[str] = None, remaining: Optional[Mapping[str, int]] = None) -> TransferPlan:
     """Transfert entre deux portefeuilles, avec frais payés par `fee_category` (budget par défaut si absent).
 
     Sans `lines` : tout passe par les budgets par défaut. Avec `lines` : chaque ligne sort d'un budget source et
-    entre dans un budget destinataire ; ce qui n'est pas détaillé passe par les budgets par défaut."""
+    entre dans un budget destinataire ; ce qui n'est pas détaillé passe par les budgets par défaut.
+
+    `remaining` (solde de chaque budget du portefeuille d'origine) active la règle de couverture : un budget qui ne
+    contient pas assez ne devient pas négatif, le manque est pris sur d'autres budgets (voir `transfer_cover`) et
+    signalé dans `covers`. Le budget récepteur reçoit toujours le montant complet. Sans `remaining`, aucun solde
+    de budget n'est vérifié (seul le solde du portefeuille l'est)."""
     source_known, target_known = set(source_known), set(target_known)
     if source_wallet.casefold() == target_wallet.casefold():
         raise DomainError("Choisissez un portefeuille destinataire différent.")
@@ -247,14 +254,18 @@ def plan_transfer(day: dt.date, amount: int, fee: int, available: int, source_wa
         raise DomainError(f"Les lignes dépassent le montant à transférer de {spread - amount} Ar.")
     rest = amount - spread
     out_label, in_label = f"Transfert vers {target_wallet}", f"Transfert depuis {source_wallet}"
-    outgoing = [Transaction(day, line.source, Kind.EXPENSE, out_label, line.amount) for line in lines]
+    demands = [(line.source, line.amount, out_label) for line in lines]          # (budget, montant, libellé)
+    demands += [(source_default, rest, out_label)] if rest else []
+    demands += [(fee_category, fee, f"Frais de transfert vers {target_wallet}")] if fee else []
+    pairs = [(category, value) for category, value, _label in demands]
+    coverages = (cover(pairs, remaining) if remaining is not None
+                 else [Coverage(category, value, value) for category, value in pairs])
+    outgoing = [Transaction(day, d.category, Kind.EXPENSE, label, d.amount)       # une sortie par prélèvement
+                for coverage, (_c, _v, label) in zip(coverages, demands) for d in coverage.draws]
     incoming = [Transaction(day, line.target, Kind.DEPOSIT, in_label, line.amount) for line in lines]
     if rest:
-        outgoing.append(Transaction(day, source_default, Kind.EXPENSE, out_label, rest))
         incoming.append(Transaction(day, target_default, Kind.DEPOSIT, in_label, rest))
-    if fee:
-        outgoing.append(Transaction(day, fee_category, Kind.EXPENSE, f"Frais de transfert vers {target_wallet}", fee))
-    return TransferPlan(tuple(outgoing), tuple(incoming), rest)
+    return TransferPlan(tuple(outgoing), tuple(incoming), rest, tuple(c for c in coverages if c.needs_cover))
 
 
 # ---- écran 4 : brouillon, récapitulatif et vérification du solde ----------------------------------------------

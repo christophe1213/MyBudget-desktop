@@ -123,8 +123,12 @@ class ManageTransactionsPage(ABC):
 
     @abstractmethod
     def add_transfer(self, day: dt.date, amount: int, fee: int, wallet: str, lines: list[TransferLine],
-                     fee_category: Optional[str] = None) -> int:
-        """Ajoute le transfert (les deux côtés) au brouillon ; retourne la part non détaillée."""
+                     fee_category: Optional[str] = None, confirm_cover: bool = False) -> int:
+        """Ajoute le transfert (les deux côtés) au brouillon ; retourne la part non détaillée.
+
+        Un budget qui ne contient pas assez n'est jamais mis en négatif : le manque est pris sur d'autres budgets,
+        choisis automatiquement. Tant que `confirm_cover` est faux, `CoverNeeded` est levée avec le détail et rien
+        n'est ajouté ; rappeler avec `confirm_cover=True` pour accepter."""
 
     @abstractmethod
     def change_pending_amount(self, index: int, amount: int) -> None: ...

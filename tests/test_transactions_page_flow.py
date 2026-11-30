@@ -223,8 +223,71 @@ class PageFlowTest(unittest.TestCase):
         self.page.on_add_transfer()
         self.assertEqual([(l.wallet, l.transaction.category, l.transaction.amount)
                           for l in self._page_use_case().pending()],
-                         [("", "Nourriture", 12000), ("", DEFAULT_BUDGET, 8000),
+                         [("", "Nourriture", 12000), ("", "Loyer", 8000),         # le budget par défaut est vide
                           ("Espèces", "Nourriture", 12000), ("Espèces", DEFAULT_BUDGET, 8000)])
+
+    # ---- transfert : budget trop juste, couverture par d'autres budgets -----------------------------------------
+    def own_lines(self):
+        return [(l.transaction.category, l.transaction.amount, l.transaction.label)
+                for l in self._page_use_case().pending() if not l.wallet]
+
+    def test_manque_dans_un_budget_propose_de_completer_puis_enregistre(self):
+        self.set_transfer_form(by_budget=True, amount="15 000", fee="0", with_fee=False, source_budget="Nourriture",
+                               line_amount="15 000")                    # « Nourriture » ne contient que 12 000 Ar
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()
+        self.ui.dialogs.confirm.assert_called_once()
+        question = self.ui.dialogs.confirm.call_args[0][1]
+        for expected in ("12 000 Ar", "15 000 Ar", "3 000 Ar", "« Loyer »"):
+            self.assertIn(expected, question)
+        self.assertEqual([(c, a) for c, a, _l in self.own_lines()], [("Nourriture", 12000), ("Loyer", 3000)])
+        self.assertEqual([(l.wallet, l.transaction.category, l.transaction.amount)
+                          for l in self._page_use_case().pending() if l.wallet], [("Espèces", "Nourriture", 15000)])
+        self.view.clear_transfer_form.assert_called_once()
+        self.page.on_validate()
+        self.assertEqual(total(self.stored()), 61500 - 15000)
+        self.assertEqual(total(self.stored("especes")), 500 + 15000)
+
+    def test_refuser_la_couverture_n_ajoute_rien(self):
+        self.ui.dialogs.confirm.return_value = False
+        self.set_transfer_form(by_budget=True, amount="15 000", fee="0", with_fee=False, source_budget="Nourriture",
+                               line_amount="15 000")
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()
+        self.ui.dialogs.confirm.assert_called_once()
+        self.assertEqual(self._page_use_case().pending(), [])
+        self.view.clear_transfer_form.assert_not_called()                # la saisie reste, on peut la corriger
+        self.ui.dialogs.warning.assert_not_called()
+
+    def test_frais_sur_un_budget_a_sec_sont_completes(self):
+        self.set_transfer_form(amount="10 000", fee="2 000", fee_budget="Transport")      # « Transport » : −1 500 Ar
+        self.page.on_add_transfer()
+        question = self.ui.dialogs.confirm.call_args[0][1]
+        self.assertIn("« Transport »", question)
+        self.assertEqual([(c, a, l.startswith("Frais")) for c, a, l in self.own_lines()],
+                         [("Loyer", 10000, False), ("Loyer", 2000, True)])
+
+    def test_sans_l_option_avec_frais_les_frais_saisis_sont_ignores(self):
+        self.set_transfer_form(amount="5 000", fee="9 999", with_fee=False, by_budget=True, source_budget="Loyer",
+                               line_amount="5 000")
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()
+        self.ui.dialogs.confirm.assert_not_called()                      # « Loyer » (50 000 Ar) suffit : rien à confirmer
+        self.assertEqual(self.own_lines(), [("Loyer", 5000, "Transfert vers Espèces")])
+
+    def test_le_brouillon_compte_dans_le_solde_des_budgets(self):
+        self.set_transfer_form(amount="50 000", fee="0", with_fee=False, by_budget=True, source_budget="Loyer",
+                               line_amount="50 000")
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()                                      # « Loyer » est vidé par le brouillon
+        self.ui.dialogs.confirm.assert_not_called()
+        self.set_transfer_form(amount="1 000", fee="0", with_fee=False, by_budget=True, source_budget="Loyer",
+                               line_amount="1 000")
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()
+        self.ui.dialogs.confirm.assert_called_once()
+        self.assertEqual([(c, a) for c, a, _l in self.own_lines()],
+                         [("Loyer", 50000), ("Nourriture", 1000)])
 
     def test_transfert_budget_sans_equivalent_va_au_budget_par_defaut(self):
         self.set_transfer_form(by_budget=True, source_budget="Loyer", line_amount="10 000", fee="0")
@@ -384,6 +447,23 @@ class PageWithRealViewTest(unittest.TestCase):
             self.assertEqual([(t.kind, t.amount) for t in stored.transactions],
                              [(Kind.EXPENSE, 1500), (Kind.DEPOSIT, 10000)])
             self.assertEqual(stored.transactions[1].category, DEFAULT_BUDGET)
+        forget_gui_modules()
+
+    def test_option_avec_frais_de_la_vue_de_transfert(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            ui.dialogs = MagicMock(spec=Dialogs)
+            build_application(ui, sqlite_ports(folder), folder, "Test").start()
+            page = ui.transactions_page
+            self.assertFalse(page.get_transfer_form().with_fee)          # sans frais par défaut
+            page._t_fees.set("Avec frais")
+            page._t_fee.set("2 000")
+            self.assertTrue(page.get_transfer_form().with_fee)
+            page.clear_transfer_form()                                   # après un ajout : retour à « Sans frais »
+            self.assertEqual((page.get_transfer_form().with_fee, page._t_fee.get()), (False, ""))
         forget_gui_modules()
 
     def test_navigation_nouvelle_transaction_saisie_rapide_et_retours(self):

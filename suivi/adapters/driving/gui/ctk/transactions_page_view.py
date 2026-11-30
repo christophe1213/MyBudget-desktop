@@ -24,6 +24,7 @@ from .widgets import Column, Table, button, call, card, combo, date_entry, entry
 
 _STEPS = ("1 · Opération", "2 · Détails", "3 · Récapitulatif")
 BY_BUDGET = "Oui, par budget"
+NO_FEE, WITH_FEE = "Sans frais", "Avec frais"
 DATE = object()     # dans `_inputs` : champ de date avec calendrier
 _TONES = {"none": (t.SURFACE, t.MUTED), "ok": (t.GREEN_LIGHT, t.GREEN), "bad": (t.RED_LIGHT, t.RED)}
 
@@ -138,6 +139,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._t_date, self._t_amount, self._t_target, self._t_fee = var(value=today), var(), var(), var()
         self._t_fee_budget, self._t_mode, self._t_source, self._t_line = var(), var(value="Non"), var(), var()
         self._t_receiver = var()
+        self._t_fees = var(value=NO_FEE)
         self._q_label, self._q_amount, self._q_kind = var(), var(), var(value=QUICK_EXPENSE)
         self._real = var()
         for variable in (self._f_kind, self._f_budget, self._f_start, self._f_end, self._f_text):
@@ -148,6 +150,7 @@ class CtkTransactionsPageView(TransactionsPageView):
             variable.trace_add("write", lambda *_: call(self._get, "on_transfer_changed"))
         for variable in (self._t_target, self._t_source):
             variable.trace_add("write", lambda *_: call(self._get, "on_transfer_route_changed"))
+        self._t_fees.trace_add("write", lambda *_: self._show_fee_fields())      # affichage seulement
         self._real.trace_add("write", lambda *_: call(self._get, "on_real_balance_changed"))
 
         self._build_wallet_bar(parent)
@@ -401,9 +404,19 @@ class CtkTransactionsPageView(TransactionsPageView):
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
         _inputs(form, ("Date", self._t_date, DATE), ("Montant à transférer (Ar)", self._t_amount, None))
-        self._t_target_combo = _inputs(form, ("Portefeuille destinataire", self._t_target, ()),
-                                       ("Frais (Ar)", self._t_fee, None))[0]
-        self._t_fee_combo = _inputs(form, ("Budget qui paie les frais", self._t_fee_budget, ()))[0]
+        self._t_target_combo = _inputs(form, ("Portefeuille destinataire", self._t_target, ()))[0]
+        fees = tinted(form, t.SURFACE)
+        fees.pack(fill="x", padx=20, pady=(0, 14))
+        label(fees, "Avec frais ?", "strong").pack(anchor="w", padx=14, pady=(10, 0))
+        label(fees, "Les frais s'ajoutent au montant : le destinataire reçoit le montant complet, les frais sortent "
+                    "du budget choisi.", "muted", wraplength=640).pack(anchor="w", padx=14)
+        segmented(fees, self._t_fees, (NO_FEE, WITH_FEE), 300).pack(anchor="w", padx=14, pady=(8, 12))
+        self._fee_holder = ctk.CTkFrame(form, height=1, fg_color="transparent")
+        self._fee_holder.pack(fill="x")
+        self._fee_box = ctk.CTkFrame(self._fee_holder, fg_color="transparent")
+        self._t_fee_combo = _inputs(self._fee_box, ("Frais (Ar)", self._t_fee, None),
+                                    ("Budget qui paie les frais", self._t_fee_budget, ()))[1]
+        self._fee_shown = False
         choice = tinted(form, t.SURFACE)
         choice.pack(fill="x", padx=20, pady=(0, 14))
         label(choice, "Transférer par budget ?", "strong").pack(anchor="w", padx=14, pady=(10, 0))
@@ -437,12 +450,21 @@ class CtkTransactionsPageView(TransactionsPageView):
     def get_transfer_form(self) -> TransferForm:
         return TransferForm(self._t_date.get(), self._t_amount.get(), self._t_target.get(), self._t_fee.get(),
                             self._t_fee_budget.get(), self._t_mode.get() == BY_BUDGET, self._t_source.get(),
-                            self._t_line.get(), self._t_receiver.get())
+                            self._t_line.get(), self._t_receiver.get(), self._t_fees.get() == WITH_FEE)
+
+    def _show_fee_fields(self) -> None:
+        wanted = self._t_fees.get() == WITH_FEE
+        if wanted and not self._fee_shown:
+            self._fee_box.pack(fill="x")
+        elif not wanted and self._fee_shown:
+            self._fee_box.pack_forget()
+        self._fee_shown = wanted
 
     def clear_transfer_form(self) -> None:
         self._t_amount.set("")
         self._t_fee.set("")
         self._t_line.set("")
+        self._t_fees.set(NO_FEE)
 
     def show_transfer_basket(self, rows: Sequence[Row], notice: str, visible: bool) -> None:
         if visible and not self._transfer_shown:

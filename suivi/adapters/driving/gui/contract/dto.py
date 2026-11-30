@@ -163,3 +163,4 @@ class TransferForm:
     source_budget: str
     line_amount: str    # montant de la ligne à ajouter au panier (vide = tout le reste du budget)
     target_budget: str = ""   # budget RÉCEPTEUR de la ligne, dans le portefeuille destinataire (vide = automatique)
+    with_fee: bool = True     # option « Avec frais » : sinon `fee` et `fee_budget` sont ignorés

@@ -4,6 +4,7 @@ import datetime as dt
 from typing import Optional
 
 from .....application.dto import PendingLine
+from .....application.errors import CoverNeeded
 from .....application.ports.inbound import EventSource, ManageTransactionsPage, ManageWallets
 from .....domain.model.errors import DomainError
 from .....domain.model.transaction import Kind
@@ -278,12 +279,23 @@ class TransactionsPageController(Controller, TransactionsPageListener):
         with self.guard("Saisie invalide"):
             form = self._view.get_transfer_form()
             lines = list(self._transfer_basket) if form.by_budget else []
-            self._page.add_transfer(parse_date(form.date), parse_amount(form.amount),
-                                    parse_non_negative_int(form.fee), form.target, lines,
-                                    form.fee_budget.strip() or None)
+            fee = parse_non_negative_int(form.fee) if form.with_fee else 0
+            args = (parse_date(form.date), parse_amount(form.amount), fee, form.target, lines,
+                    form.fee_budget.strip() or None if fee else None)
+            try:
+                self._page.add_transfer(*args)
+            except CoverNeeded as need:         # un budget est trop juste : on propose de compléter avec d'autres
+                if not self._dialogs.confirm("Solde insuffisant dans un budget", self._cover_question(need)):
+                    return
+                self._page.add_transfer(*args, confirm_cover=True)
             self._transfer_basket.clear()
             self._view.clear_transfer_form()
             self._after_add()
+
+    @staticmethod
+    def _cover_question(need: CoverNeeded) -> str:
+        return ("\n\n".join(c.message() for c in need.covers)
+                + "\n\nCompléter ainsi et ajouter le transfert à la liste ?")
 
     def _after_add(self) -> None:
         self._show_pending()
