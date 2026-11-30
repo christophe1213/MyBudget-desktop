@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 from abc import ABC, abstractmethod
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Mapping, Optional
 
 from ...domain.model.period import Period
 from ...domain.model.transaction import Kind, Transaction
@@ -61,9 +61,16 @@ class TransferBudgets(ABC):
         """Budgets du portefeuille source parmi lesquels choisir (le budget par défaut en premier)."""
 
     @abstractmethod
-    def transfer(self, day: dt.date, wallet: str, lines: list[tuple[str, str, int]]) -> int:
+    def transfer(self, day: dt.date, wallet: str, lines: list[tuple[str, str, int]], fee: int = 0,
+                 fee_budget: Optional[str] = None, confirm_cover: bool = False,
+                 cover_choices: Optional[Mapping[int, str]] = None) -> int:
         """Transfère depuis `wallet` ; chaque ligne = (budget du portefeuille ouvert, budget source, montant).
-        Écrit les deux portefeuilles (le source est remis comme avant si l'écriture échoue) ; retourne le total."""
+        Les frais (`fee`) sortent de `fee_budget` du portefeuille source (son budget par défaut si absent) ; le
+        portefeuille ouvert reçoit le montant complet. Un budget source qui ne contient pas assez n'est jamais mis en
+        négatif : `CoverNeeded` est levée avec le détail tant que `confirm_cover` est faux, puis le manque est pris
+        sur d'autres budgets (`cover_choices` : position de la demande -> budget choisi à la place du choix
+        automatique). Écrit les deux portefeuilles (le source est remis comme avant si l'écriture échoue) ;
+        retourne le total transféré (frais non compris)."""
 
 
 class ManageTransactionsPage(ABC):
@@ -123,12 +130,14 @@ class ManageTransactionsPage(ABC):
 
     @abstractmethod
     def add_transfer(self, day: dt.date, amount: int, fee: int, wallet: str, lines: list[TransferLine],
-                     fee_category: Optional[str] = None, confirm_cover: bool = False) -> int:
+                     fee_category: Optional[str] = None, confirm_cover: bool = False,
+                     cover_choices: Optional[Mapping[int, str]] = None) -> int:
         """Ajoute le transfert (les deux côtés) au brouillon ; retourne la part non détaillée.
 
         Un budget qui ne contient pas assez n'est jamais mis en négatif : le manque est pris sur d'autres budgets,
         choisis automatiquement. Tant que `confirm_cover` est faux, `CoverNeeded` est levée avec le détail et rien
-        n'est ajouté ; rappeler avec `confirm_cover=True` pour accepter."""
+        n'est ajouté ; rappeler avec `confirm_cover=True` pour accepter (`cover_choices` : position de la demande ->
+        budget complémentaire choisi à la place du choix automatique)."""
 
     @abstractmethod
     def change_pending_amount(self, index: int, amount: int) -> None: ...

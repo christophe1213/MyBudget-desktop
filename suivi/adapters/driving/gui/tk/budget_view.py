@@ -16,6 +16,8 @@ class TkBudgetView(BudgetView):
         self._start = tk.StringVar()
         self._end = tk.StringVar()
         self._source = tk.StringVar()
+        self._fee = tk.StringVar()
+        self._fee_budget = tk.StringVar()
 
         top = ttk.LabelFrame(parent, text="Période à budgétiser", padding=10)
         top.pack(fill="x")
@@ -63,6 +65,13 @@ class TkBudgetView(BudgetView):
         self._transfer_table = Table(box, [Column("budget", "Budget", 150),
                                            Column("amount", "Montant à transférer", 150, "e"),
                                            Column("source", "Budget source", 200)])
+        fees = ttk.Frame(box)
+        fees.pack(fill="x", pady=(6, 0))
+        ttk.Label(fees, text="Frais (Ar), vide = sans frais").pack(side="left")
+        ttk.Entry(fees, textvariable=self._fee, width=12).pack(side="left", padx=8)
+        ttk.Label(fees, text="Budget qui paie les frais").pack(side="left")
+        self._fee_combo = ttk.Combobox(fees, textvariable=self._fee_budget, state="readonly", width=24)
+        self._fee_combo.pack(side="left", padx=8)
         actions = ttk.Frame(box)
         actions.pack(fill="x", pady=(6, 0))
         ttk.Button(actions, text="Changer le budget source…",
@@ -114,3 +123,15 @@ class TkBudgetView(BudgetView):
 
     def get_transfer_selection(self) -> list[str]:
         return self._transfer_table.selected_ids()
+
+    def set_transfer_fee_budgets(self, names: Sequence[str], selected: str) -> None:
+        names = list(names)
+        self._fee_combo.config(values=names)
+        if self._fee_budget.get() not in names:
+            self._fee_budget.set(selected if selected in names else (names[0] if names else ""))
+
+    def get_transfer_fee(self) -> tuple[str, str]:
+        return self._fee.get(), self._fee_budget.get()
+
+    def clear_transfer_fee(self) -> None:
+        self._fee.set("")

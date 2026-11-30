@@ -7,12 +7,13 @@ transfert de la page « Transactions » (`transaction_ops.plan_transfer`).
 from __future__ import annotations
 
 import datetime as dt
+from typing import Mapping, Optional
 
 from ...domain.model.errors import DomainError
 from ...domain.services import transaction_ops as ops
 from ...domain.services.balances import BalanceCalculator
 from ...domain.services.transaction_ops import TransferLine
-from ..errors import StorageError
+from ..errors import CoverNeeded, StorageError
 from ..events import Event, EventEmitter
 from ..ports.inbound import ManageWallets, TransferBudgets
 from ..ports.outbound import LedgerRepository
@@ -48,16 +49,21 @@ class BudgetTransferUseCase(TransferBudgets):
         _summary, ledger = self._source(wallet)
         return [DEFAULT_BUDGET] + [c for c in ledger.categories if c != DEFAULT_BUDGET]
 
-    def transfer(self, day: dt.date, wallet: str, lines: list[tuple[str, str, int]]) -> int:
+    def transfer(self, day: dt.date, wallet: str, lines: list[tuple[str, str, int]], fee: int = 0,
+                 fee_budget: Optional[str] = None, confirm_cover: bool = False,
+                 cover_choices: Optional[Mapping[int, str]] = None) -> int:
         if not lines:
             raise DomainError("Aucun budget à transférer.")
         summary, source = self._source(wallet)
         own = self._session.ledger
         transfer_lines = [TransferLine(source=src, target=target, amount=amount) for target, src, amount in lines]
         total = sum(line.amount for line in transfer_lines)
-        plan = ops.plan_transfer(day, total, 0, self._balances.total(source), wallet, self._wallets.active_name(),
+        plan = ops.plan_transfer(day, total, fee, self._balances.total(source), wallet, self._wallets.active_name(),
                                  source.categories + [DEFAULT_BUDGET], own.categories + [DEFAULT_BUDGET],
-                                 DEFAULT_BUDGET, DEFAULT_BUDGET, transfer_lines)
+                                 DEFAULT_BUDGET, DEFAULT_BUDGET, transfer_lines, fee_budget or None,
+                                 ops.budget_balances(source, DEFAULT_BUDGET), cover_choices)
+        if plan.covers and not confirm_cover:
+            raise CoverNeeded(plan.covers)
         updated = source.copy()
         updated.merge(plan.outgoing)
         self._ledgers.save(summary.location, updated)          # d'abord l'autre portefeuille

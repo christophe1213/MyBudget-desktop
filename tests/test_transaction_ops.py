@@ -47,6 +47,22 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual((versement.total, versement.budget_count, versement.ids), (70000, 2, (1, 0)))
         self.assertEqual(operations[0].ids, (2,))
 
+    def test_transfert_fractionne_frais_et_transfert_recu_sont_regroupes(self):
+        day = D(2026, 11, 5)
+        rows = [(0, Transaction(day, "Transport", Kind.EXPENSE, "Transfert vers Caisse", 12000)),
+                (1, Transaction(day, "Secours", Kind.EXPENSE, "Transfert vers Caisse", 2000)),
+                (2, Transaction(day, "Défaut", Kind.EXPENSE, "Frais de transfert vers Caisse", 500)),
+                (3, Transaction(day, "Transport", Kind.EXPENSE, "taxi", 1000)),
+                (4, Transaction(day, "Transport", Kind.EXPENSE, "taxi", 1000)),
+                (5, Transaction(day, "Transport", Kind.DEPOSIT, "Transfert depuis Banque", 14000))]
+        operations = ops.group_operations(rows)
+        self.assertEqual([o.title for o in operations],
+                         ["Transfert", "Frais de transfert", "Dépense", "Dépense", "Transfert reçu"])
+        transfer = operations[0]
+        self.assertEqual((transfer.ids, transfer.total, transfer.budget_count, transfer.is_deposit),
+                         ((0, 1), 14000, 2, False))
+        self.assertEqual((operations[1].total, operations[2].ids, operations[4].is_deposit), (500, (3,), True))
+
     def test_deux_versements_de_libelles_differents_restent_separes(self):
         led = Ledger(categories=["a"])
         led.add_transaction(D(2026, 1, 1), "a", Kind.DEPOSIT, "x", 10)

@@ -8,7 +8,7 @@ from typing import Optional, Sequence
 
 import customtkinter as ctk
 
-from ..contract.dto import FieldSpec, TableSection
+from ..contract.dto import CoverItem, FieldSpec, TableSection
 from ..contract.interfaces import Dialogs
 from ..parsing import field_problem
 from . import theme as t
@@ -101,6 +101,30 @@ class CtkDialogs(Dialogs):
         win.bind("<Escape>", lambda _e: win.destroy())
         win.after(150, lambda: (entries[0].focus_set(), entries[0].select_range(0, "end")))
         self._run(win, 460)
+        return result["value"]
+
+    def ask_covers(self, title: str, heading: str, items: Sequence[CoverItem]) -> Optional[list[str]]:
+        win, result = self._window(title, 520), {"value": None}
+        texts = self._header(win, "warning", heading)
+        variables = []
+        for item in items:
+            label(texts, item.message, "body", wraplength=440).pack(anchor="w", pady=(10, 2))
+            variable = tk.StringVar(value=item.selected)
+            variables.append(variable)
+            if item.options:
+                label(texts, "Compléter avec :", "muted").pack(anchor="w")
+                combo(texts, variable, 340, values=item.options).pack(anchor="w")
+        buttons = ctk.CTkFrame(win, fg_color="transparent")
+        buttons.pack(fill="x", padx=24, pady=(14, 20))
+
+        def accept():
+            result["value"] = [variable.get() for variable in variables]
+            win.destroy()
+
+        button(buttons, "Compléter", accept, "primary", width=130).pack(side="right")
+        button(buttons, "Annuler", win.destroy, "secondary", width=110).pack(side="right", padx=(0, 10))
+        win.bind("<Escape>", lambda _e: win.destroy())
+        self._run(win, 520)
         return result["value"]
 
     # ---- fichiers (boîtes natives du système) -------------------------------------------------------

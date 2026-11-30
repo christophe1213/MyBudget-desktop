@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import itertools
-from typing import Optional
+from typing import Mapping, Optional
 
 from ...domain.model.errors import DomainError
 from ...domain.model.period import Period
@@ -123,7 +123,7 @@ class TransactionsPageUseCase(ManageTransactionsPage):
     def _remaining(self) -> dict[str, int]:
         """Solde de chaque budget du portefeuille actif, brouillon compris (les lignes des autres portefeuilles
         n'y comptent pas)."""
-        remaining = dict(ops.category_remaining(self._session.ledger))
+        remaining = ops.budget_balances(self._session.ledger, DEFAULT_BUDGET)
         for line in self._draft():
             if not line.wallet:
                 t = line.transaction
@@ -131,14 +131,15 @@ class TransactionsPageUseCase(ManageTransactionsPage):
         return remaining
 
     def add_transfer(self, day: dt.date, amount: int, fee: int, wallet: str, lines: list[TransferLine],
-                     fee_category: Optional[str] = None, confirm_cover: bool = False) -> int:
+                     fee_category: Optional[str] = None, confirm_cover: bool = False,
+                     cover_choices: Optional[Mapping[int, str]] = None) -> int:
         target = self._other_ledger(wallet)
         source = self._session.ledger
         available = self._balances.total(source) + sum(
             l.transaction.signed_amount for l in self._draft() if not l.wallet)
         plan = ops.plan_transfer(day, amount, fee, available, self._wallets.active_name(), wallet,
                                  self._known(), target.categories + [DEFAULT_BUDGET], DEFAULT_BUDGET,
-                                 DEFAULT_BUDGET, lines, fee_category, self._remaining())
+                                 DEFAULT_BUDGET, lines, fee_category, self._remaining(), cover_choices)
         if plan.covers and not confirm_cover:
             raise CoverNeeded(plan.covers)
         group = next(self._groups)

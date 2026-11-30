@@ -140,6 +140,7 @@ def make_ui() -> SimpleNamespace:
         budget=MagicMock(spec=v.BudgetView), analysis=MagicMock(spec=v.AnalysisView),
         wallets=MagicMock(spec=v.WalletsView), run=MagicMock())
     ui.dialogs.confirm.return_value = True
+    ui.dialogs.ask_covers.side_effect = lambda title, heading, items: [item.selected for item in items]  # accepte
     ui.category_details.get_filters.return_value = ("Toutes", "Toutes")
     ui.dashboard.get_period.return_value = ("", "")
     ui.transactions.get_category.return_value = ""

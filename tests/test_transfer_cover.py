@@ -65,12 +65,50 @@ class CoverTest(unittest.TestCase):
         a, b = cover([("A", 5000), ("B", 5000)], {"A": 0, "B": 0, "C": 6000, "D": 5000})
         self.assertEqual((a.draws, b.draws), ((Draw("C", 5000),), (Draw("D", 5000),)))
 
+    def test_alternatives_et_choix_impose(self):
+        remaining = {"Transport": 12000, "Secours": 30000, "Divers": 5000, "Loyer": 1000}
+        (auto,) = cover([("Transport", 14000)], remaining)
+        self.assertEqual((auto.alternatives, auto.complements, auto.demand), (("Secours", "Divers"), (Draw("Secours", 2000),), 0))
+        (chosen,) = cover([("Transport", 14000)], remaining, {0: "Divers"})
+        self.assertEqual(chosen.draws, (Draw("Transport", 12000), Draw("Divers", 2000)))
+
+    def test_choix_impose_qui_ne_couvre_pas_est_refuse(self):
+        remaining = {"Transport": 12000, "Secours": 30000, "Loyer": 1000}
+        for forced in ("Loyer", "Transport", "Inconnu"):
+            with self.subTest(forced=forced), self.assertRaises(DomainError):
+                cover([("Transport", 14000)], remaining, {0: forced})
+
+    def test_plusieurs_complements_n_ont_pas_d_alternative(self):
+        (c,) = cover([("Transport", 10000)], {"Transport": 0, "A": 6000, "B": 5000})
+        self.assertEqual((len(c.complements), c.alternatives), (2, ()))
+
+    def test_constat_sans_la_source(self):
+        (c,) = cover([("Transport", 14000)], {"Transport": 12000, "Secours": 30000})
+        self.assertEqual(c.shortfall_text(), "Le budget « Transport » ne contient que 12 000 Ar pour les 14 000 Ar "
+                                             "demandés : il manque 2 000 Ar.")
+        self.assertNotIn("Secours", c.shortfall_text())
+
     def test_montant_non_positif_refuse(self):
         with self.assertRaises(DomainError):
             cover([("A", 0)], {"A": 10})
 
     def test_formatage(self):
         self.assertEqual(ar(1234567), "1 234 567 Ar")
+
+
+class BudgetBalancesTest(unittest.TestCase):
+    def test_solde_initial_non_reparti_revient_au_budget_par_defaut(self):
+        from suivi.domain.model.ledger import Ledger
+        ledger = Ledger(categories=["Loyer", "Transport"], initial_balance=10000, openings={"Loyer": 4000})
+        ledger.add_transaction(D(2026, 11, 1), "Transport", Kind.EXPENSE, "taxi", 500)
+        self.assertEqual(ops.budget_balances(ledger, "Défaut"), {"Loyer": 4000, "Transport": -500, "Défaut": 6000})
+
+    def test_sans_solde_initial_a_repartir_rien_n_est_ajoute(self):
+        from suivi.domain.model.ledger import Ledger
+        ledger = Ledger(categories=["Loyer"], initial_balance=4000, openings={"Loyer": 4000})
+        self.assertEqual(ops.budget_balances(ledger, "Défaut"), {"Loyer": 4000})
+        excess = Ledger(categories=["Loyer"], initial_balance=1000, openings={"Loyer": 4000})   # réparti en trop
+        self.assertEqual(ops.budget_balances(excess, "Défaut"), {"Loyer": 4000})
 
 
 class PlanWithCoverTest(unittest.TestCase):

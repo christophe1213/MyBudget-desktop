@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Optional
 
+from .....application.errors import CoverNeeded
 from .....application.ports.inbound import EventSource, ManageCategories, PlanBudgets, TransferBudgets
+from .....domain.model.errors import DomainError
 from .....domain.model.period import Period
 from .....domain.services.budget import BudgetLine
 from ..contract.dto import Row
 from ..contract.interfaces import BudgetListener, BudgetView, Dialogs
 from ..formatting import format_ar, format_date
-from ..parsing import parse_date
+from ..parsing import InvalidInput, parse_date, parse_non_negative_int
 from .base import Controller
 
 _PLACEHOLDER = "Choisissez la période puis cliquez sur « Calculer les suggestions »."
@@ -159,12 +161,24 @@ class BudgetController(Controller, BudgetListener):
             self._transfer_wallet = sources[0] if sources else ""
             self._source_budgets = {}
         self._view.set_transfer_sources(sources, self._transfer_wallet)
+        self._show_fee_budgets()
         self._show_transfer()
+
+    def _show_fee_budgets(self) -> None:
+        """Budgets du portefeuille source qui peuvent payer les frais (son budget par défaut présélectionné)."""
+        names: list[str] = []
+        if self._transfer_wallet:
+            try:
+                names = self._transfers.source_budgets(self._transfer_wallet)
+            except DomainError:                 # portefeuille source illisible : l'erreur sort au moment de transférer
+                names = []
+        self._view.set_transfer_fee_budgets(names, self._transfers.default_source_budget())
 
     def on_transfer_source_changed(self) -> None:
         wallet = self._view.get_transfer_source()
         if wallet != self._transfer_wallet:
             self._transfer_wallet, self._source_budgets = wallet, {}    # les budgets sources dépendent du portefeuille
+            self._show_fee_budgets()
         self._show_transfer()
 
     def _transfer_rows(self) -> list[tuple[int, BudgetLine, int, str]]:
@@ -220,13 +234,33 @@ class BudgetController(Controller, BudgetListener):
             return
         lines = [(line.category, source, amount) for _i, line, amount, source in rows]
         total = sum(amount for _c, _s, amount in lines)
+        fee_text, fee_budget = self._view.get_transfer_fee()
+        try:
+            fee = parse_non_negative_int(fee_text)
+        except InvalidInput as e:
+            self._dialogs.warning("Frais invalides", str(e))
+            return
+        fee_budget = fee_budget or self._transfers.default_source_budget()
         details = "\n".join(f"• {category} ← {source} : {format_ar(amount)}" for category, source, amount in lines)
+        if fee:
+            details += f"\n• Frais : {format_ar(fee)}, payés par « {fee_budget} » de « {wallet} »"
         if not self._dialogs.confirm(
                 "Valider le transfert",
                 f"Transférer {format_ar(total)} depuis « {wallet} » vers ce portefeuille ?\n\n{details}\n\n"
-                f"Les deux côtés sont datés du {format_date(period.start)}."):
+                f"Les deux côtés sont datés du {format_date(period.start)}."
+                + (" Le portefeuille reçoit le montant complet, les frais s'ajoutent côté source." if fee else "")):
             return
         with self.guard("Transfert impossible"):
-            self._transfers.transfer(period.start, wallet, lines)
+            args = (period.start, wallet, lines, fee, fee_budget if fee else None)
+            try:
+                self._transfers.transfer(*args)
+            except CoverNeeded as need:         # un budget source est trop juste : on propose de compléter
+                choices = self._ask_covers(need)
+                if choices is None:
+                    return
+                self._transfers.transfer(*args, confirm_cover=True, cover_choices=choices)
+            self._view.clear_transfer_fee()
             self._dialogs.info("Transfert", f"{format_ar(total)} transféré(s) depuis « {wallet} » "
-                                            f"({len(lines)} budget(s)). Recalculez les suggestions si besoin.")
+                                            f"({len(lines)} budget(s)"
+                                            + (f", frais de {format_ar(fee)}" if fee else "")
+                                            + "). Recalculez les suggestions si besoin.")

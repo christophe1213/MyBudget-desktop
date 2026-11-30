@@ -16,6 +16,8 @@ class CtkBudgetView(BudgetView):
         self._start = ctk.StringVar()
         self._end = ctk.StringVar()
         self._source = ctk.StringVar()
+        self._fee = ctk.StringVar()
+        self._fee_budget = ctk.StringVar()
 
         parent = ctk.CTkScrollableFrame(parent, fg_color="transparent", corner_radius=0)   # la page défile : le
         parent.pack(fill="both", expand=True)                                              # transfert est tout en bas
@@ -74,6 +76,15 @@ class CtkBudgetView(BudgetView):
         self._transfer_table = Table(inner, [Column("budget", "Budget", 200),
                                              Column("amount", "Montant à transférer", 190, "e"),
                                              Column("source", "Budget source", 280)], height=4)
+        fees = ctk.CTkFrame(box, fg_color="transparent")
+        fees.pack(fill="x", padx=20, pady=(10, 0))
+        holder = field(fees, "Frais (Ar), vide = sans frais")
+        holder.pack(side="left", padx=(0, 14))
+        entry(holder, self._fee, 150).pack(anchor="w")
+        holder = field(fees, "Budget qui paie les frais")
+        holder.pack(side="left")
+        self._fee_combo = combo(holder, self._fee_budget, 260)
+        self._fee_combo.pack(anchor="w")
         actions = ctk.CTkFrame(box, fg_color="transparent")
         actions.pack(fill="x", padx=20, pady=(10, 0))
         button(actions, "Changer le budget source…", lambda: call(self._get, "on_change_source_budget"),
@@ -124,3 +135,15 @@ class CtkBudgetView(BudgetView):
 
     def get_transfer_selection(self) -> list[str]:
         return self._transfer_table.selected_ids()
+
+    def set_transfer_fee_budgets(self, names: Sequence[str], selected: str) -> None:
+        names = list(names)
+        self._fee_combo.configure(values=names)
+        if self._fee_budget.get() not in names:
+            self._fee_budget.set(selected if selected in names else (names[0] if names else ""))
+
+    def get_transfer_fee(self) -> tuple[str, str]:
+        return self._fee.get(), self._fee_budget.get()
+
+    def clear_transfer_fee(self) -> None:
+        self._fee.set("")

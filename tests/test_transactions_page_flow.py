@@ -208,7 +208,8 @@ class PageFlowTest(unittest.TestCase):
         self.page.on_add_transfer()
         lines = self._page_use_case().pending()
         self.assertEqual([(l.wallet, l.transaction.kind, l.transaction.amount) for l in lines],
-                         [("", Kind.EXPENSE, 50000), ("", Kind.EXPENSE, 2000), ("Espèces", Kind.DEPOSIT, 50000)])
+                         [("", Kind.EXPENSE, 1000), ("", Kind.EXPENSE, 49000), ("", Kind.EXPENSE, 2000),
+                          ("Espèces", Kind.DEPOSIT, 50000)])       # 1 000 Ar au budget par défaut, le reste ailleurs
         self.page.on_validate()
         self.assertEqual(total(self.stored()), 61500 - 52000)
         self.assertEqual(total(self.stored("especes")), 500 + 50000)
@@ -223,7 +224,7 @@ class PageFlowTest(unittest.TestCase):
         self.page.on_add_transfer()
         self.assertEqual([(l.wallet, l.transaction.category, l.transaction.amount)
                           for l in self._page_use_case().pending()],
-                         [("", "Nourriture", 12000), ("", "Loyer", 8000),         # le budget par défaut est vide
+                         [("", "Nourriture", 12000), ("", DEFAULT_BUDGET, 1000), ("", "Loyer", 7000),
                           ("Espèces", "Nourriture", 12000), ("Espèces", DEFAULT_BUDGET, 8000)])
 
     # ---- transfert : budget trop juste, couverture par d'autres budgets -----------------------------------------
@@ -236,10 +237,11 @@ class PageFlowTest(unittest.TestCase):
                                line_amount="15 000")                    # « Nourriture » ne contient que 12 000 Ar
         self.page.on_add_transfer_line()
         self.page.on_add_transfer()
-        self.ui.dialogs.confirm.assert_called_once()
-        question = self.ui.dialogs.confirm.call_args[0][1]
-        for expected in ("12 000 Ar", "15 000 Ar", "3 000 Ar", "« Loyer »"):
-            self.assertIn(expected, question)
+        self.ui.dialogs.ask_covers.assert_called_once()
+        (item,) = self.ui.dialogs.ask_covers.call_args[0][2]
+        for expected in ("12 000 Ar", "15 000 Ar", "3 000 Ar"):
+            self.assertIn(expected, item.message)
+        self.assertEqual((item.options, item.selected), (("Loyer",), "Loyer"))
         self.assertEqual([(c, a) for c, a, _l in self.own_lines()], [("Nourriture", 12000), ("Loyer", 3000)])
         self.assertEqual([(l.wallet, l.transaction.category, l.transaction.amount)
                           for l in self._page_use_case().pending() if l.wallet], [("Espèces", "Nourriture", 15000)])
@@ -248,13 +250,31 @@ class PageFlowTest(unittest.TestCase):
         self.assertEqual(total(self.stored()), 61500 - 15000)
         self.assertEqual(total(self.stored("especes")), 500 + 15000)
 
+    def test_historique_montre_le_transfert_fractionne_en_une_ligne(self):
+        self.set_transfer_form(by_budget=True, amount="15 000", fee="500", fee_budget="Transport",
+                               source_budget="Nourriture", line_amount="15 000")
+        self.page.on_add_transfer_line()
+        self.page.on_add_transfer()
+        self.page.on_validate()
+        self.page.on_filter_changed()
+        rows = self.view.show_history.call_args[0][0]
+        transfer = next(r for r in rows if r.values[1] == "Transfert")
+        self.assertEqual((transfer.values[2], transfer.values[3]), ("2 budget(s)", "Transfert vers Espèces"))
+        self.assertTrue(transfer.values[4].endswith("15 000 Ar"))
+        self.assertTrue(any(r.values[1] == "Frais de transfert" for r in rows))
+        self.view.get_selected_operation.return_value = transfer.id
+        self.page.on_filter_changed()
+        detail = self.view.show_operation_detail.call_args[0][1]
+        self.assertEqual({(r.values[0], r.values[2]) for r in detail}, {("Nourriture", "12 000 Ar"), ("Loyer", "3 000 Ar")})
+
     def test_refuser_la_couverture_n_ajoute_rien(self):
-        self.ui.dialogs.confirm.return_value = False
+        self.ui.dialogs.ask_covers.side_effect = None
+        self.ui.dialogs.ask_covers.return_value = None                   # « Annuler » dans la fenêtre
         self.set_transfer_form(by_budget=True, amount="15 000", fee="0", with_fee=False, source_budget="Nourriture",
                                line_amount="15 000")
         self.page.on_add_transfer_line()
         self.page.on_add_transfer()
-        self.ui.dialogs.confirm.assert_called_once()
+        self.ui.dialogs.ask_covers.assert_called_once()
         self.assertEqual(self._page_use_case().pending(), [])
         self.view.clear_transfer_form.assert_not_called()                # la saisie reste, on peut la corriger
         self.ui.dialogs.warning.assert_not_called()
@@ -262,17 +282,17 @@ class PageFlowTest(unittest.TestCase):
     def test_frais_sur_un_budget_a_sec_sont_completes(self):
         self.set_transfer_form(amount="10 000", fee="2 000", fee_budget="Transport")      # « Transport » : −1 500 Ar
         self.page.on_add_transfer()
-        question = self.ui.dialogs.confirm.call_args[0][1]
-        self.assertIn("« Transport »", question)
+        items = self.ui.dialogs.ask_covers.call_args[0][2]
+        self.assertTrue(any("« Transport »" in item.message for item in items))
         self.assertEqual([(c, a, l.startswith("Frais")) for c, a, l in self.own_lines()],
-                         [("Loyer", 10000, False), ("Loyer", 2000, True)])
+                         [(DEFAULT_BUDGET, 1000, False), ("Loyer", 9000, False), ("Loyer", 2000, True)])
 
     def test_sans_l_option_avec_frais_les_frais_saisis_sont_ignores(self):
         self.set_transfer_form(amount="5 000", fee="9 999", with_fee=False, by_budget=True, source_budget="Loyer",
                                line_amount="5 000")
         self.page.on_add_transfer_line()
         self.page.on_add_transfer()
-        self.ui.dialogs.confirm.assert_not_called()                      # « Loyer » (50 000 Ar) suffit : rien à confirmer
+        self.ui.dialogs.ask_covers.assert_not_called()                   # « Loyer » (50 000 Ar) suffit : rien à confirmer
         self.assertEqual(self.own_lines(), [("Loyer", 5000, "Transfert vers Espèces")])
 
     def test_le_brouillon_compte_dans_le_solde_des_budgets(self):
@@ -280,14 +300,34 @@ class PageFlowTest(unittest.TestCase):
                                line_amount="50 000")
         self.page.on_add_transfer_line()
         self.page.on_add_transfer()                                      # « Loyer » est vidé par le brouillon
-        self.ui.dialogs.confirm.assert_not_called()
+        self.ui.dialogs.ask_covers.assert_not_called()
         self.set_transfer_form(amount="1 000", fee="0", with_fee=False, by_budget=True, source_budget="Loyer",
                                line_amount="1 000")
         self.page.on_add_transfer_line()
         self.page.on_add_transfer()
-        self.ui.dialogs.confirm.assert_called_once()
+        self.ui.dialogs.ask_covers.assert_called_once()
         self.assertEqual([(c, a) for c, a, _l in self.own_lines()],
                          [("Loyer", 50000), ("Nourriture", 1000)])
+
+    def test_choisir_un_autre_budget_complementaire_dans_la_fenetre(self):
+        self.set_transfer_form(amount="10 000", fee="0", with_fee=False)      # « Budget par défaut » est vide
+        items = []
+
+        def choose(title, heading, shown):
+            items.extend(shown)
+            return ["Nourriture"]                                         # au lieu de « Loyer » (le plus riche)
+        self.ui.dialogs.ask_covers.side_effect = choose
+        self.page.on_add_transfer()
+        self.assertEqual((items[0].options, items[0].selected), (("Loyer", "Nourriture"), "Loyer"))
+        self.assertEqual([(c, a) for c, a, _l in self.own_lines()],
+                         [(DEFAULT_BUDGET, 1000), ("Nourriture", 9000)])      # 1 000 Ar non répartis au départ
+
+    def test_choix_impossible_dans_la_fenetre_est_refuse(self):
+        self.set_transfer_form(amount="20 000", fee="0", with_fee=False)      # « Nourriture » (12 000 Ar) ne suffit pas
+        self.ui.dialogs.ask_covers.side_effect = lambda title, heading, shown: ["Nourriture"]
+        self.page.on_add_transfer()
+        self.ui.dialogs.warning.assert_called_once()
+        self.assertEqual(self._page_use_case().pending(), [])
 
     def test_transfert_budget_sans_equivalent_va_au_budget_par_defaut(self):
         self.set_transfer_form(by_budget=True, source_budget="Loyer", line_amount="10 000", fee="0")
@@ -317,7 +357,7 @@ class PageFlowTest(unittest.TestCase):
         self.page.on_validate()
         self.ui.dialogs.error.assert_called()
         self.assertEqual(self.stored("especes").transactions, original.transactions)     # restauré
-        self.assertEqual(len(self._page_use_case().pending()), 3)                         # brouillon conservé
+        self.assertEqual(len(self._page_use_case().pending()), 4)                         # brouillon conservé
 
     # ---- récapitulatif ---------------------------------------------------------------------------------------------
     def test_modifier_le_montant_d_une_ligne(self):
@@ -334,7 +374,7 @@ class PageFlowTest(unittest.TestCase):
         self.ui.dialogs.ask_int.return_value = 1
         self.page.on_edit_pending()
         self.ui.dialogs.warning.assert_called()
-        self.assertEqual(self._page_use_case().pending()[0].transaction.amount, 50000)
+        self.assertEqual(self._page_use_case().pending()[0].transaction.amount, 1000)       # inchangé
 
     def test_ecart_de_solde_demande_confirmation(self):
         self.expense()                                                          # solde calculé : 58 500

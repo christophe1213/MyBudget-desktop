@@ -8,7 +8,8 @@ from .....application.errors import CoverNeeded
 from .....application.ports.inbound import EventSource, ManageTransactionsPage, ManageWallets
 from .....domain.model.errors import DomainError
 from .....domain.model.transaction import Kind
-from .....domain.services.transaction_ops import BasketLine, Operation, TransferLine
+from .....domain.services.transaction_ops import (EXPENSE_TITLE, FEE_TITLE, TRANSFER_IN_TITLE, TRANSFER_TITLE,
+                                                  BasketLine, Operation, TransferLine)
 from ..contract.dto import ALL, QUICK_DEPOSIT, Row
 from ..contract.interfaces import Dialogs, TransactionsPageListener, TransactionsPageView
 from ..formatting import format_ar, format_date, format_month, format_percent
@@ -82,8 +83,10 @@ class TransactionsPageController(Controller, TransactionsPageListener):
             self._operations = []
         rows = []
         for i, op in enumerate(self._operations):
-            budget = op.lines[0].category if op.title == "Dépense" else f"{op.budget_count} budget(s)"
-            total = op.total if op.title == "Versement" else -op.total
+            one_budget = op.title in (EXPENSE_TITLE, TRANSFER_TITLE, FEE_TITLE, TRANSFER_IN_TITLE) \
+                and op.budget_count == 1
+            budget = op.lines[0].category if one_budget else f"{op.budget_count} budget(s)"
+            total = op.total if op.is_deposit else -op.total
             rows.append(Row(str(i), (format_date(op.date), op.title, budget, op.label, signed_ar(total))))
         self._view.show_history(rows)
         self._show_detail()
@@ -285,17 +288,13 @@ class TransactionsPageController(Controller, TransactionsPageListener):
             try:
                 self._page.add_transfer(*args)
             except CoverNeeded as need:         # un budget est trop juste : on propose de compléter avec d'autres
-                if not self._dialogs.confirm("Solde insuffisant dans un budget", self._cover_question(need)):
+                choices = self._ask_covers(need)
+                if choices is None:
                     return
-                self._page.add_transfer(*args, confirm_cover=True)
+                self._page.add_transfer(*args, confirm_cover=True, cover_choices=choices)
             self._transfer_basket.clear()
             self._view.clear_transfer_form()
             self._after_add()
-
-    @staticmethod
-    def _cover_question(need: CoverNeeded) -> str:
-        return ("\n\n".join(c.message() for c in need.covers)
-                + "\n\nCompléter ainsi et ajouter le transfert à la liste ?")
 
     def _after_add(self) -> None:
         self._show_pending()

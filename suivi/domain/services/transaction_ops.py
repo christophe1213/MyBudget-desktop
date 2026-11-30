@@ -22,6 +22,8 @@ from .transfer_cover import Coverage, cover
 
 DEFAULT_CRITICAL_DAYS = 3          # un budget est « critique » s'il couvre moins de 3 jours
 DEPOSIT_TITLE, EXPENSE_TITLE = "Versement", "Dépense"
+TRANSFER_TITLE, TRANSFER_IN_TITLE, FEE_TITLE = "Transfert", "Transfert reçu", "Frais de transfert"
+TRANSFER_OUT_PREFIX, TRANSFER_IN_PREFIX, FEE_PREFIX = "Transfert vers ", "Transfert depuis ", "Frais de transfert vers "
 
 
 # ---- écran 1 : liste, filtres, cartes du haut -------------------------------------------------------------------
@@ -65,7 +67,7 @@ def history(ledger: Ledger, kind: Optional[Kind] = None, category: Optional[str]
 @dataclass(frozen=True)
 class Operation:
     """Ce que l'utilisateur voit comme UNE ligne de l'historique : une dépense, ou un versement réparti."""
-    title: str                                   # « Dépense » ou « Versement »
+    title: str                                   # « Dépense », « Versement », « Transfert », « Transfert reçu »...
     date: dt.date
     label: str
     ids: tuple[int, ...]
@@ -79,28 +81,39 @@ class Operation:
     def budget_count(self) -> int:
         return len({t.category for t in self.lines})
 
+    @property
+    def is_deposit(self) -> bool:
+        """L'argent entre dans le portefeuille (versement, transfert reçu)."""
+        return self.lines[0].kind is Kind.DEPOSIT
+
+
+def _operation_title(t: Transaction) -> str:
+    if t.kind is Kind.DEPOSIT:
+        return TRANSFER_IN_TITLE if t.label.startswith(TRANSFER_IN_PREFIX) else DEPOSIT_TITLE
+    if t.label.startswith(FEE_PREFIX):
+        return FEE_TITLE
+    return TRANSFER_TITLE if t.label.startswith(TRANSFER_OUT_PREFIX) else EXPENSE_TITLE
+
 
 def group_operations(rows: Iterable[tuple[int, Transaction]]) -> list[Operation]:
-    """Regroupe les dépôts d'un même jour et d'un même libellé en un « Versement » ; une dépense reste seule."""
-    deposits: dict = defaultdict(list)
-    operations: list[Operation] = []
+    """Regroupe en UNE ligne d'historique : les dépôts d'un même jour et d'un même libellé (« Versement », « Transfert
+    reçu »), et les sorties d'un transfert ou de ses frais (un transfert fractionné prend plusieurs budgets) ;
+    une dépense ordinaire reste seule."""
+    groups: dict = {}
     order: list = []
     for i, t in rows:
-        if t.kind is Kind.DEPOSIT:
-            key = (t.date, t.label)
-            if key not in deposits:
-                order.append(("deposit", key))
-            deposits[key].append((i, t))
-        else:
-            order.append(("expense", (i, t)))
-    for what, value in order:
-        if what == "deposit":
-            group = deposits[value]
-            operations.append(Operation(DEPOSIT_TITLE, value[0], value[1],
-                                        tuple(i for i, _ in group), tuple(t for _, t in group)))
-        else:
-            i, t = value
-            operations.append(Operation(EXPENSE_TITLE, t.date, t.label, (i,), (t,)))
+        title = _operation_title(t)
+        key = (title, t.date, t.label) if title != EXPENSE_TITLE else (title, i)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append((i, t))
+    operations = []
+    for key in order:
+        group = groups[key]
+        first = group[0][1]
+        operations.append(Operation(key[0], first.date, first.label, tuple(i for i, _ in group),
+                                    tuple(t for _, t in group)))
     return operations
 
 
@@ -135,6 +148,19 @@ def category_remaining(ledger: Ledger) -> dict[str, int]:
     for t in ledger.transactions:
         remaining[t.category] = remaining.get(t.category, 0) + t.signed_amount
     return remaining
+
+
+def budget_balances(ledger: Ledger, default_category: str) -> dict[str, int]:
+    """Solde de chaque budget pour la règle de couverture des transferts (`transfer_cover`).
+
+    Comme `category_remaining`, mais la part du solde initial du portefeuille qui n'est répartie dans aucun budget
+    (`initial_balance` moins les soldes de départ) revient au budget par défaut : sans cela, un portefeuille qui
+    n'a qu'un solde initial ne pourrait rien transférer."""
+    balances = category_remaining(ledger)
+    unallocated = max(0, ledger.initial_balance - sum(ledger.openings.values()))
+    if unallocated:
+        balances[default_category] = balances.get(default_category, 0) + unallocated
+    return balances
 
 
 def basket_line(ledger: Ledger, category: str, days: int, to_pay: Optional[int] = None) -> BasketLine:
@@ -215,7 +241,8 @@ class TransferPlan:
 def plan_transfer(day: dt.date, amount: int, fee: int, available: int, source_wallet: str, target_wallet: str,
                   source_known: Iterable[str], target_known: Iterable[str], source_default: str,
                   target_default: str, lines: Sequence[TransferLine] = (),
-                  fee_category: Optional[str] = None, remaining: Optional[Mapping[str, int]] = None) -> TransferPlan:
+                  fee_category: Optional[str] = None, remaining: Optional[Mapping[str, int]] = None,
+                  cover_choices: Optional[Mapping[int, str]] = None) -> TransferPlan:
     """Transfert entre deux portefeuilles, avec frais payés par `fee_category` (budget par défaut si absent).
 
     Sans `lines` : tout passe par les budgets par défaut. Avec `lines` : chaque ligne sort d'un budget source et
@@ -224,7 +251,8 @@ def plan_transfer(day: dt.date, amount: int, fee: int, available: int, source_wa
     `remaining` (solde de chaque budget du portefeuille d'origine) active la règle de couverture : un budget qui ne
     contient pas assez ne devient pas négatif, le manque est pris sur d'autres budgets (voir `transfer_cover`) et
     signalé dans `covers`. Le budget récepteur reçoit toujours le montant complet. Sans `remaining`, aucun solde
-    de budget n'est vérifié (seul le solde du portefeuille l'est)."""
+    de budget n'est vérifié (seul le solde du portefeuille l'est). `cover_choices` : position de la demande ->
+    budget complémentaire choisi par l'utilisateur à la place du choix automatique."""
     source_known, target_known = set(source_known), set(target_known)
     if source_wallet.casefold() == target_wallet.casefold():
         raise DomainError("Choisissez un portefeuille destinataire différent.")
@@ -253,12 +281,12 @@ def plan_transfer(day: dt.date, amount: int, fee: int, available: int, source_wa
     if spread > amount:
         raise DomainError(f"Les lignes dépassent le montant à transférer de {spread - amount} Ar.")
     rest = amount - spread
-    out_label, in_label = f"Transfert vers {target_wallet}", f"Transfert depuis {source_wallet}"
+    out_label, in_label = f"{TRANSFER_OUT_PREFIX}{target_wallet}", f"{TRANSFER_IN_PREFIX}{source_wallet}"
     demands = [(line.source, line.amount, out_label) for line in lines]          # (budget, montant, libellé)
     demands += [(source_default, rest, out_label)] if rest else []
-    demands += [(fee_category, fee, f"Frais de transfert vers {target_wallet}")] if fee else []
+    demands += [(fee_category, fee, f"{FEE_PREFIX}{target_wallet}")] if fee else []
     pairs = [(category, value) for category, value, _label in demands]
-    coverages = (cover(pairs, remaining) if remaining is not None
+    coverages = (cover(pairs, remaining, cover_choices) if remaining is not None
                  else [Coverage(category, value, value) for category, value in pairs])
     outgoing = [Transaction(day, d.category, Kind.EXPENSE, label, d.amount)       # une sortie par prélèvement
                 for coverage, (_c, _v, label) in zip(coverages, demands) for d in coverage.draws]

@@ -123,8 +123,12 @@ Les **frais** d'un transfert sont une option (« Avec frais ») : le destinatair
 frais sortent du budget choisi. Un budget qui ne contient pas assez n'est jamais mis en négatif : le manque est
 pris sur d'autres budgets du portefeuille d'origine, choisis automatiquement (un budget qui couvre tout le manque,
 le plus riche d'abord ; sinon plusieurs), après confirmation. Exemple : retirer 14 000 Ar pour « Transport » avec
-12 000 Ar dans ce budget = 12 000 Ar de « Transport » + 2 000 Ar d'un autre budget. Si rien ne suffit, le transfert
-est refusé avec le manque exact (règle : `domain/services/transfer_cover.py`).
+12 000 Ar dans ce budget = 12 000 Ar de « Transport » + 2 000 Ar d'un autre budget. La fenêtre de confirmation
+permet de **changer le budget complémentaire** (parmi ceux qui couvrent tout le manque) ; refuser n'ajoute rien. Si
+rien ne suffit, le transfert est refusé avec le manque exact (règle : `domain/services/transfer_cover.py`). La part
+du solde initial qui n'est répartie dans aucun budget compte pour le « Budget par défaut ». Dans l'historique, un
+transfert fractionné reste UNE ligne « Transfert » (détail par budget), ses frais une ligne « Frais de transfert »,
+et côté destinataire un « Transfert reçu ».
 
 Dans un transfert « par
 budget », chaque ligne choisit un **budget source** (portefeuille ouvert) ET un **budget récepteur** (portefeuille
@@ -146,6 +150,12 @@ transférés (tous si rien n'est sélectionné), pour le **montant retenu** de l
 du budget source (dépense « Transfert vers … ») et entre dans le budget (dépôt « Transfert depuis … »), les deux côtés
 datés du premier jour de la période. Solde insuffisant, budget inconnu : refusé sans rien écrire ; si l'écriture du
 portefeuille ouvert échoue, le portefeuille source est remis comme avant. Les suggestions sont à recalculer ensuite.
+
+**Frais** : un champ « Frais (Ar) » (vide = sans frais) et le **budget du portefeuille source qui les paie** (son
+budget par défaut présélectionné) ; le portefeuille ouvert reçoit le montant complet. Même règle de couverture que dans
+la page « Transactions » : un budget source qui ne contient pas assez n'est jamais mis en négatif, le manque est pris
+sur d'autres budgets de la source après confirmation (budget complémentaire modifiable). Ces deux interfaces
+(customtkinter et tkinter) ont le champ de frais et la fenêtre de confirmation.
 
 Où : calculs dans `domain/services/transaction_ops.py` (Python pur) → port `ManageTransactionsPage` →
 `TransactionsPageUseCase` → `TransactionsPageController` → `ctk/transactions_page_view.py`.

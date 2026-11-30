@@ -43,6 +43,7 @@ class BudgetTransferTest(unittest.TestCase):
         self.view.get_transfer_selection.return_value = []
         self.view.get_selected_id.return_value = None
         self.view.get_transfer_source.return_value = "Banque"
+        self.view.get_transfer_fee.return_value = ("", DEFAULT_BUDGET)          # sans frais
         self.app = build_application(self.ui, self.ports, "/export")
         self.app.start()
         self.budget = self.view.set_listener.call_args[0][0]
@@ -82,6 +83,9 @@ class BudgetTransferTest(unittest.TestCase):
         self.assertEqual(self.view.clear_proposal.call_args[0][0].startswith("Choisissez"), True)   # suggestions périmées
 
     def test_changer_le_budget_source_avant_de_valider(self):
+        bank_with_rent = bank()
+        bank_with_rent.add_transaction(D(2026, 11, 1), "Loyer", Kind.DEPOSIT, "loyer", 5000)    # « Loyer » peut payer
+        self.ports.ledgers.stored["banque"] = bank_with_rent
         self.budget.on_calculate()
         self.view.get_transfer_selection.return_value = ["1"]                    # « Transport »
         self.ui.dialogs.ask_choice.return_value = "Loyer"
@@ -92,8 +96,9 @@ class BudgetTransferTest(unittest.TestCase):
         self.assertEqual(self.rows(), [("Nourriture", "6 000 Ar", DEFAULT_BUDGET), ("Transport", "3 000 Ar", "Loyer")])
         self.view.get_transfer_selection.return_value = []
         self.budget.on_transfer()
-        outgoing = {(t.category, t.amount) for t in self.stored("banque").transactions[1:]}
+        outgoing = {(t.category, t.amount) for t in self.stored("banque").transactions if t.kind is Kind.EXPENSE}
         self.assertEqual(outgoing, {(DEFAULT_BUDGET, 6000), ("Loyer", 3000)})
+        self.ui.dialogs.ask_covers.assert_not_called()                          # chaque budget source suffit
 
     def test_ne_transferer_que_les_budgets_selectionnes(self):
         self.budget.on_calculate()
@@ -136,6 +141,67 @@ class BudgetTransferTest(unittest.TestCase):
         self.assertIn("Solde insuffisant", self.ui.dialogs.warning.call_args[0][1])
         self.assertEqual(len(self.stored("test").transactions), 0)
         self.assertEqual(len(self.stored("banque").transactions), 1)
+
+    # ---- frais -------------------------------------------------------------------------------------------------
+    def test_les_budgets_qui_peuvent_payer_les_frais_sont_ceux_de_la_source(self):
+        self.view.set_transfer_fee_budgets.assert_called_with([DEFAULT_BUDGET, "Loyer"], DEFAULT_BUDGET)
+
+    def test_transfert_avec_frais_le_portefeuille_recoit_le_montant_complet(self):
+        self.view.get_transfer_fee.return_value = ("1 000", DEFAULT_BUDGET)
+        self.budget.on_calculate()
+        self.budget.on_transfer()
+        self.assertIn("Frais : 1 000 Ar", self.ui.dialogs.confirm.call_args[0][1])
+        received = sum(t.amount for t in self.stored("test").transactions if t.kind is Kind.DEPOSIT)
+        fees = [t for t in self.stored("banque").transactions if t.label.startswith("Frais de transfert")]
+        self.assertEqual((received, [(t.category, t.amount) for t in fees]), (9000, [(DEFAULT_BUDGET, 1000)]))
+        self.assertEqual(sum(t.signed_amount for t in self.stored("banque").transactions), 100000 - 9000 - 1000)
+        self.view.clear_transfer_fee.assert_called_once()
+
+    def test_frais_invalides_ne_changent_rien(self):
+        self.view.get_transfer_fee.return_value = ("abc", DEFAULT_BUDGET)
+        self.budget.on_calculate()
+        self.budget.on_transfer()
+        self.ui.dialogs.warning.assert_called_once()
+        self.ui.dialogs.confirm.assert_not_called()
+        self.assertEqual(len(self.stored("test").transactions), 0)
+
+    def test_frais_sur_un_budget_qui_ne_peut_pas_les_payer_sont_completes(self):
+        self.view.get_transfer_fee.return_value = ("2 000", "Loyer")           # « Loyer » est vide
+        self.budget.on_calculate()
+        self.budget.on_transfer()
+        self.assertTrue(any("« Loyer »" in item.message for item in self.ui.dialogs.ask_covers.call_args[0][2]))
+        fees = [(t.category, t.amount) for t in self.stored("banque").transactions
+                if t.label.startswith("Frais de transfert")]
+        self.assertEqual(fees, [(DEFAULT_BUDGET, 2000)])
+
+    # ---- budget source trop juste : couverture par d'autres budgets -------------------------------------------------
+    def poor_default_bank(self):
+        ledger = Ledger(categories=[DEFAULT_BUDGET, "Loyer"])
+        ledger.add_transaction(D(2026, 11, 1), DEFAULT_BUDGET, Kind.DEPOSIT, "salaire", 5000)
+        ledger.add_transaction(D(2026, 11, 1), "Loyer", Kind.DEPOSIT, "loyer", 20000)
+        self.ports.ledgers.stored["banque"] = ledger
+
+    def test_budget_source_trop_juste_complete_par_un_autre_budget(self):
+        self.poor_default_bank()                                              # 9 000 Ar à sortir de 5 000 Ar
+        self.budget.on_calculate()
+        self.budget.on_transfer()
+        self.ui.dialogs.ask_covers.assert_called_once()
+        taken = {}
+        for t in self.stored("banque").transactions:
+            if t.kind is Kind.EXPENSE:
+                taken[t.category] = taken.get(t.category, 0) + t.amount
+        self.assertEqual(taken, {DEFAULT_BUDGET: 5000, "Loyer": 4000})
+        self.assertEqual(sum(t.amount for t in self.stored("test").transactions), 9000)    # montant complet reçu
+
+    def test_annuler_la_couverture_ne_change_rien(self):
+        self.poor_default_bank()
+        self.ui.dialogs.ask_covers.side_effect = None
+        self.ui.dialogs.ask_covers.return_value = None
+        self.budget.on_calculate()
+        self.budget.on_transfer()
+        self.assertEqual(len(self.stored("test").transactions), 0)
+        self.assertEqual(len(self.stored("banque").transactions), 2)
+        self.view.clear_transfer_fee.assert_not_called()
 
     def test_confirmation_refusee_ne_change_rien(self):
         self.budget.on_calculate()
@@ -209,6 +275,7 @@ class RealStorageTest(unittest.TestCase):
         view.get_period.return_value = ("01/12/2026", "02/12/2026")
         view.get_transfer_selection.return_value = []
         view.get_selected_id.return_value = None
+        view.get_transfer_fee.return_value = ("", DEFAULT_BUDGET)
         app = build_application(ui, ports, folder)
         app.start()
         app.wallets.update("Principal", "Banque", 50000)

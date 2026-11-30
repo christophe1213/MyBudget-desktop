@@ -130,6 +130,14 @@ class ExpenseForm:
     label: str
 
 
+@dataclass(frozen=True)
+class CoverItem:
+    """Un manque à compléter, dans la fenêtre de confirmation d'un transfert."""
+    message: str                      # le constat (et, sans choix possible, d'où vient le complément)
+    options: tuple[str, ...] = ()     # budgets qui couvrent tout le manque ; vide = pas de choix possible
+    selected: str = ""                # budget complémentaire proposé (parmi `options`)
+
+
 QUICK_EXPENSE, QUICK_DEPOSIT = "Dépense", "Versement"
 QUICK_KINDS = (QUICK_EXPENSE, QUICK_DEPOSIT)
 

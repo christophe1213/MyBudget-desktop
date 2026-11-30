@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Optional, Sequence
 
-from ..contract.dto import FieldSpec, TableSection
+from ..contract.dto import CoverItem, FieldSpec, TableSection
 from ..contract.interfaces import Dialogs
 from ..parsing import field_problem
 
@@ -56,6 +56,37 @@ class TkDialogs(Dialogs):
         ttk.Button(buttons, text="OK", command=accept).pack(side="right")
         ttk.Button(buttons, text="Annuler", command=window.destroy).pack(side="right", padx=(0, 8))
         window.bind("<Return>", lambda _event: accept())
+        window.bind("<Escape>", lambda _event: window.destroy())
+        window.wait_visibility()
+        window.grab_set()
+        self._root.wait_window(window)
+        return result["value"]
+
+    def ask_covers(self, title: str, heading: str, items: Sequence[CoverItem]) -> Optional[list[str]]:
+        window = tk.Toplevel(self._root)
+        window.title(title)
+        window.resizable(False, False)
+        window.transient(self._root)
+        result = {"value": None}
+        ttk.Label(window, text=heading, font=("Arial", 11, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
+        variables = []
+        for item in items:
+            ttk.Label(window, text=item.message, wraplength=420, justify="left").pack(anchor="w", padx=14, pady=(8, 2))
+            variable = tk.StringVar(value=item.selected)
+            variables.append(variable)
+            if item.options:
+                ttk.Label(window, text="Compléter avec :").pack(anchor="w", padx=14)
+                ttk.Combobox(window, textvariable=variable, values=list(item.options), state="readonly",
+                             width=42).pack(anchor="w", padx=14)
+        buttons = ttk.Frame(window)
+        buttons.pack(fill="x", padx=14, pady=12)
+
+        def accept():
+            result["value"] = [variable.get() for variable in variables]
+            window.destroy()
+
+        ttk.Button(buttons, text="Compléter", command=accept).pack(side="right")
+        ttk.Button(buttons, text="Annuler", command=window.destroy).pack(side="right", padx=(0, 8))
         window.bind("<Escape>", lambda _event: window.destroy())
         window.wait_visibility()
         window.grab_set()

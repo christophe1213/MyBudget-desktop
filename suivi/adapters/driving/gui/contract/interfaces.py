@@ -13,8 +13,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
-from .dto import (AuthForm, AuthMode, ChartData, DepositForm, ExpenseForm, FieldSpec, FlowChartData, PageFilter,
-                  PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
+from .dto import (AuthForm, AuthMode, ChartData, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
+                  PageFilter, PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
 
 
 # ---------------------------------------------------------------- services transverses
@@ -45,6 +45,12 @@ class Dialogs(ABC):
     def ask_values( title: str, heading: str, fields: Sequence[FieldSpec]) -> Optional[list[str]]:
         """Boîte de saisie à plusieurs champs (nom + solde, ...). Les champs sont validés dans la boîte
         (obligatoire pour « text », entier pour « amount ») ; retourne les textes saisis, ou None si annulé."""
+
+    @abstractmethod
+    def ask_covers(self, title: str, heading: str, items: Sequence[CoverItem]) -> Optional[list[str]]:
+        """Fenêtre modale de confirmation d'un transfert dont un budget est trop juste : un bloc par manque, avec une
+        liste pour changer le budget complémentaire quand `options` n'est pas vide. Retourne, pour chaque bloc, le
+        budget retenu (« » sans choix possible), ou None si l'utilisateur annule."""
 
     @abstractmethod
     def ask_open_file(self, title: str, patterns: Sequence[str] = ()) -> Optional[str]:
@@ -480,6 +486,18 @@ class BudgetView(ABC):
 
     @abstractmethod
     def get_transfer_selection(self) -> list[str]: ...
+
+    @abstractmethod
+    def set_transfer_fee_budgets(self, names: Sequence[str], selected: str) -> None:
+        """Budgets du portefeuille source qui peuvent payer les frais ; la sélection actuelle est gardée si elle y
+        figure encore, sinon `selected` est présélectionné."""
+
+    @abstractmethod
+    def get_transfer_fee(self) -> tuple[str, str]:
+        """(montant des frais saisi, budget du portefeuille source qui les paie) ; montant vide = sans frais."""
+
+    @abstractmethod
+    def clear_transfer_fee(self) -> None: ...
 
 
 # ---------------------------------------------------------------- analyse du budget
