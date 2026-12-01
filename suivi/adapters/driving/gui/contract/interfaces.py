@@ -334,9 +334,32 @@ class TransactionsPageView(ABC):
 
 
 # ---------------------------------------------------------------- soldes
+class BalanceListener(ABC):
+    @abstractmethod
+    def on_filter_changed(self) -> None:
+        """La période (Du / Au) a changé."""
+
+    @abstractmethod
+    def on_filter_reset(self) -> None:
+        """« Tout afficher » : retour à toute la période du portefeuille."""
+
+
 class BalanceView(ABC):
     @abstractmethod
+    def set_listener(self, listener: BalanceListener) -> None: ...
+
+    @abstractmethod
+    def get_period(self) -> tuple[str, str]:
+        """(Du, Au) tels que saisis, au format JJ/MM/AAAA."""
+
+    @abstractmethod
+    def set_period(self, start: str, end: str) -> None: ...
+
+    @abstractmethod
     def show_rows(self, rows: Sequence[Row]) -> None: ...
+
+    @abstractmethod
+    def show_totals(self, text: str) -> None: ...
 
 
 class CategoryDetailListener(ABC):

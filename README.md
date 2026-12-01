@@ -22,6 +22,8 @@ Une seule base `repere.db`, au schéma de la version web (`adapters/driven/sqlit
 
 - **Exporter vers Excel** (onglet Portefeuilles) : enregistre un portefeuille dans un classeur (Transactions, Catégories,
   Solde par date, Détail catégories, Paramètres).
+- **Solde par date** : filtre sur une période (Du / Au, calendrier ; « Tout afficher » remet toute la période). Le solde de
+  fin de journée reste celui du livre entier ; seuls les jours affichés changent, avec leurs totaux de dépôts et de dépenses.
 - **Importer un Excel** : lit le classeur SANS rien créer, puis affiche une fenêtre de validation (onglets Transactions,
   Catégories, Problèmes). Chaque ligne invalide (date, type, montant non entier, catégorie manquante...) est listée avec son
   numéro et ne sera pas importée ; l'utilisateur valide, choisit le nom, et le portefeuille est créé.
@@ -116,8 +118,8 @@ sorties du mois, filtres, historique, détail d'un versement), **choix** de l'op
 (panier de budgets : suggestion = coût par jour × jours − reste), **transfert** (vers un autre portefeuille, avec frais,
 éventuellement budget par budget) et **récapitulatif** (vérification du solde réel, ajustement).
 
-« + Nouvelle transaction » ouvre directement le récapitulatif : une **saisie rapide** (libellé, montant, dépense ou
-versement ; date du jour et budget par défaut) et le bouton **⇄ Transfert** ; « Retour » ramène à la liste.
+« + Nouvelle transaction » ouvre directement le récapitulatif : une **saisie rapide** (date avec calendrier, libellé,
+montant, dépense ou versement ; budget par défaut ; la date reste pour enchaîner plusieurs saisies du même jour) et le bouton **⇄ Transfert** ; « Retour » ramène à la liste.
 
 Les **frais** d'un transfert sont une option (« Avec frais ») : le destinataire reçoit le montant complet et les
 frais sortent du budget choisi. Un budget qui ne contient pas assez n'est jamais mis en négatif : le manque est

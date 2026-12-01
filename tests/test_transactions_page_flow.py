@@ -135,6 +135,23 @@ class PageFlowTest(unittest.TestCase):
         self.assertNotIn(("review",), [c.args for c in self.view.show_screen.call_args_list])   # on reste en place
         self.assertEqual(len(self.stored().transactions), 4)                                  # rien d'enregistré
 
+    def test_saisie_rapide_a_la_date_choisie(self):
+        self.view.get_quick_form.return_value = QuickEntryForm("loyer", "5 000", QUICK_EXPENSE, "03/11/2026")
+        self.page.on_add_quick()
+        self.view.get_quick_form.return_value = QuickEntryForm("prime", "9 000", QUICK_DEPOSIT, "04/11/2026")
+        self.page.on_add_quick()
+        self.assertEqual([(d, k) for d, _c, k, _l, _a in self.pending_rows()],
+                         [(dt.date(2026, 11, 3), Kind.EXPENSE), (dt.date(2026, 11, 4), Kind.DEPOSIT)])
+        self.assertEqual(self.view.clear_quick_form.call_count, 2)
+
+    def test_saisie_rapide_date_invalide_est_refusee(self):
+        for bad in ("31/02/2026", "demain", "2026-11-03"):
+            self.view.get_quick_form.return_value = QuickEntryForm("taxi", "1 200", QUICK_EXPENSE, bad)
+            self.page.on_add_quick()
+        self.assertEqual(self.ui.dialogs.warning.call_count, 3)
+        self.assertEqual(self.pending_rows(), [])
+        self.view.clear_quick_form.assert_not_called()
+
     def test_saisie_rapide_versement_va_au_budget_par_defaut(self):
         self.quick("prime", "50 000", QUICK_DEPOSIT)
         self.assertEqual(self.pending_rows(), [(dt.date.today(), DEFAULT_BUDGET, Kind.DEPOSIT, "prime", 50000)])
@@ -487,6 +504,21 @@ class PageWithRealViewTest(unittest.TestCase):
             self.assertEqual([(t.kind, t.amount) for t in stored.transactions],
                              [(Kind.EXPENSE, 1500), (Kind.DEPOSIT, 10000)])
             self.assertEqual(stored.transactions[1].category, DEFAULT_BUDGET)
+        forget_gui_modules()
+
+    def test_saisie_rapide_de_la_vue_a_la_date_du_jour_par_defaut(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            ui.dialogs = MagicMock(spec=Dialogs)
+            build_application(ui, sqlite_ports(folder), folder, "Test").start()
+            page = ui.transactions_page
+            self.assertEqual(page.get_quick_form().date, dt.date.today().strftime("%d/%m/%Y"))
+            page._q_date.set("03/11/2026"), page._q_label.set("riz"), page._q_amount.set("1 500")
+            page.clear_quick_form()                                      # la date reste pour la saisie suivante
+            self.assertEqual((page._q_date.get(), page._q_label.get(), page._q_amount.get()), ("03/11/2026", "", ""))
         forget_gui_modules()
 
     def test_option_avec_frais_de_la_vue_de_transfert(self):

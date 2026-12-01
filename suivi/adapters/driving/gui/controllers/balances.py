@@ -2,24 +2,56 @@ from __future__ import annotations
 
 from .....application.ports.inbound import EventSource, QueryBalances
 from ..contract.dto import ALL, Row
-from ..contract.interfaces import BalanceView, CategoryDetailListener, CategoryDetailView, Dialogs
+from ..contract.interfaces import (BalanceListener, BalanceView, CategoryDetailListener, CategoryDetailView,
+                                   Dialogs)
 from ..formatting import format_ar, format_date
+from ..parsing import InvalidInput, parse_date
 from .base import Controller
 
 
-class BalanceController(Controller):
-    """Onglet « Solde par date »."""
+class BalanceController(Controller, BalanceListener):
+    """Onglet « Solde par date », filtrable sur une période (Du / Au).
+
+    Tant que l'utilisateur n'a pas touché au filtre, la période suit toutes les dates du portefeuille. Le solde de fin
+    de journée est toujours celui du livre entier : filtrer ne change que les jours affichés."""
 
     def __init__(self, events: EventSource, dialogs: Dialogs, view: BalanceView, balances: QueryBalances):
         super().__init__(events, dialogs)
         self._view = view
         self._balances = balances
+        self._filtering = False
+        view.set_listener(self)
 
     def refresh(self) -> None:
-        self._view.show_rows([
-            Row(str(i), (format_date(r.date), format_ar(r.deposits), format_ar(r.expenses),
-                         format_ar(r.balance)))
-            for i, r in enumerate(self._balances.balance_by_date())])
+        days = self._balances.balance_by_date()
+        if days and not self._filtering:
+            self._view.set_period(format_date(days[0].date), format_date(days[-1].date))
+        self._show(days)
+
+    def on_filter_changed(self) -> None:
+        self._filtering = True
+        self._show(self._balances.balance_by_date())
+
+    def on_filter_reset(self) -> None:
+        self._filtering = False
+        self.refresh()
+
+    def _show(self, days) -> None:
+        if not days:
+            self._view.show_rows([])
+            self._view.show_totals("")
+            return
+        with self.guard("Période invalide"):
+            start, end = (parse_date(text) for text in self._view.get_period())
+            if start > end:
+                raise InvalidInput("La date de début doit être avant la date de fin.")
+            shown = [d for d in days if start <= d.date <= end]
+            self._view.show_rows([
+                Row(str(i), (format_date(r.date), format_ar(r.deposits), format_ar(r.expenses), format_ar(r.balance)))
+                for i, r in enumerate(shown)])
+            self._view.show_totals(
+                f"{len(shown)} jour(s) affiché(s) sur {len(days)} · Dépôts {format_ar(sum(d.deposits for d in shown))}"
+                f" · Dépenses {format_ar(sum(d.expenses for d in shown))}")
 
 
 class CategoryDetailController(Controller, CategoryDetailListener):

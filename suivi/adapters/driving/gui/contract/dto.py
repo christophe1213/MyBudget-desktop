@@ -144,10 +144,11 @@ QUICK_KINDS = (QUICK_EXPENSE, QUICK_DEPOSIT)
 
 @dataclass(frozen=True)
 class QuickEntryForm:
-    """Saisie rapide du récapitulatif : la date du jour et le budget par défaut sont pris par l'application."""
+    """Saisie rapide du récapitulatif : le budget par défaut est pris par l'application."""
     label: str
     amount: str
     kind: str           # QUICK_EXPENSE ou QUICK_DEPOSIT
+    date: str = ""      # JJ/MM/AAAA ; vide = date du jour
 
 
 @dataclass(frozen=True)

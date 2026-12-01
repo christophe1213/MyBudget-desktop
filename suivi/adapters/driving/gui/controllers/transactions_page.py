@@ -303,16 +303,17 @@ class TransactionsPageController(Controller, TransactionsPageListener):
 
     # ---- récapitulatif -----------------------------------------------------------------------------------------
     def on_add_quick(self) -> None:
-        """Saisie rapide : une dépense (budget par défaut) ou un versement (tout au budget par défaut), daté du jour.
-        On reste sur le récapitulatif pour enchaîner les saisies ; les cas détaillés passent par les formulaires."""
+        """Saisie rapide : une dépense (budget par défaut) ou un versement (tout au budget par défaut), à la date
+        choisie (date du jour si vide). On reste sur le récapitulatif pour enchaîner les saisies ; les cas détaillés
+        (autre budget, panier de budgets) passent par les formulaires."""
         with self.guard("Saisie invalide"):
             form = self._view.get_quick_form()
             amount = parse_amount(form.amount)
-            today = dt.date.today()
+            day = parse_date(form.date) if form.date.strip() else dt.date.today()
             if form.kind == QUICK_DEPOSIT:
-                self._page.add_deposit(today, form.label, amount, [])
+                self._page.add_deposit(day, form.label, amount, [])
             else:
-                self._page.add_expense(today, self._page.default_budget(), form.label, amount)
+                self._page.add_expense(day, self._page.default_budget(), form.label, amount)
             self._view.clear_quick_form()
             self._show_pending()
             self._show_baskets()
