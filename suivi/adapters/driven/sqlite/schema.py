@@ -5,6 +5,8 @@ V2 : réglages de l'application (clé -> valeur), par exemple le portefeuille ou
 V3 : journal de synchronisation (remplace le fichier journal_synchronisation.txt) : propre à la version desktop.
 V4 : mémoire des libellés et montants saisis (autocomplétion) : propre à la version desktop ; la table
      `transaction` n'est pas touchée.
+V5 : appareils de synchronisation reconnus (nom, dernière adresse IP, dernières synchronisations) : propre à la
+     version desktop ; distincte de `sync_device` (liée à `app_user`, inutilisée sur le poste).
 
 Les valeurs par défaut `UUID` (identifiant aléatoire au format UUID v4) et `NOW` (date ISO 8601 UTC) sont des
 expressions SQLite : elles servent aux lignes insérées sans identifiant ni date.
@@ -112,7 +114,21 @@ CREATE TABLE label_suggestion (
 CREATE INDEX ix_label_suggestion_use ON label_suggestion (use_count DESC, last_used_at DESC);
 """.format(NOW=NOW)
 
-MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)
+SCHEMA_V5 = """
+CREATE TABLE known_device (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_key       TEXT NOT NULL UNIQUE CHECK (length(trim(device_key)) > 0),   -- identifiant stable annoncé par l'appareil
+  name             TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  name_is_custom   INTEGER NOT NULL DEFAULT 0 CHECK (name_is_custom IN (0, 1)), -- 1 : nom choisi par l'utilisateur
+  last_address     TEXT NOT NULL DEFAULT '',
+  first_seen_at    TEXT NOT NULL,
+  last_seen_at     TEXT NOT NULL,
+  last_sent_at     TEXT,       -- dernier envoi PC -> appareil confirmé par l'appareil
+  last_received_at TEXT        -- dernière réception appareil -> PC réussie
+);
+"""
+
+MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5)
 
 
 def migrate(connection: sqlite3.Connection) -> None:

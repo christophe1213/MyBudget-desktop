@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 from abc import ABC, abstractmethod
-from typing import Callable, Iterable, Mapping, Optional
+from typing import Callable, Iterable, Mapping, Optional, Sequence
 
 from ...domain.model.period import Period
 from ...domain.model.transaction import Kind, Transaction
@@ -18,8 +18,8 @@ from ...domain.services.dashboard import BudgetShares, FlowSeries
 from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
-from ..dto import (CategoryInfo, ImportPreview, LabelSuggestion, PageSummary, PendingLine, Registration, SyncExport,
-                   SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
+from ..dto import (CategoryInfo, ImportPreview, KnownDevice, LabelSuggestion, PageSummary, PendingLine, Registration,
+                   SyncExport, SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
 
 
 class EventSource(ABC):
@@ -426,3 +426,42 @@ class ManageLabelSuggestions(ABC):
     def remember(self, kind: Kind, label: str, amount: int) -> bool:
         """Mémorise une saisie. True si elle a été enregistrée : libellé nouveau, ou même libellé avec un autre montant.
         False si la paire (libellé, montant) était déjà connue (ou vide : libellé sans texte, montant nul)."""
+
+
+class ManageDevices(ABC):
+    """Appareils de synchronisation : les reconnaître d'une fois sur l'autre, retenir quand ils ont été synchronisés
+    pour proposer la date de départ de la synchronisation suivante."""
+
+    @abstractmethod
+    def known(self) -> list[KnownDevice]:
+        """Tous les appareils connus, le plus récemment vu en premier."""
+
+    @abstractmethod
+    def find(self, key: str) -> Optional[KnownDevice]: ...
+
+    @abstractmethod
+    def identify(self, key: str, name: str, address: str) -> KnownDevice:
+        """Un appareil se présente (identifiant stable `key`, nom annoncé `name`, adresse IP) : il est créé s'il est
+        nouveau, sinon sa dernière adresse et sa dernière visite sont mises à jour. Un nom choisi par l'utilisateur
+        n'est jamais remplacé par celui que l'appareil annonce. Retourne l'appareil à jour."""
+
+    @abstractmethod
+    def rename(self, key: str, name: str) -> None:
+        """DomainError si le nom est vide."""
+
+    @abstractmethod
+    def forget(self, key: str) -> None:
+        """Oublie l'appareil et sa date de dernière synchronisation."""
+
+    @abstractmethod
+    def record_sent(self, key: str) -> None:
+        """L'appareil a confirmé la réception des données du PC (sans effet si l'appareil est inconnu)."""
+
+    @abstractmethod
+    def record_received(self, key: str) -> None:
+        """Les données de l'appareil ont été reçues et fusionnées (sans effet si l'appareil est inconnu)."""
+
+    @abstractmethod
+    def suggested_start(self, keys: Sequence[str]) -> Optional[dt.date]:
+        """Date de départ à proposer pour synchroniser ces appareils : celle de leur plus ancienne synchronisation (un
+        appareil qui n'a jamais été synchronisé, ou inconnu, impose tout l'historique : None)."""

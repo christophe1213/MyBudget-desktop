@@ -12,8 +12,10 @@ from .excel.ledger_files import ExcelLedgerFiles
 from .excel.locations import FileLocationPolicy
 from .excel.repository import ExcelLedgerRepository
 from .excel.report_exporter import ExcelReportExporter
+from .memory_devices import InMemoryDeviceRegistry
 from .memory_labels import InMemoryLabelSuggestions
 from .sqlite.journal import SqliteSyncJournal
+from .sqlite.devices import SqliteDeviceRegistry
 from .sqlite.labels import SqliteLabelSuggestions
 from .sqlite.storage import SqliteDatabase, SqliteLedgerRepository, SqliteLocationPolicy, SqliteWalletRegistry
 from .system import SystemClock, SystemFileOpener
@@ -33,7 +35,8 @@ def excel_ports(data_dir: str) -> DrivenPorts:
                                         WalletRef(DEFAULT_WALLET_NAME, "transactions.xlsx")),
         importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock(),
-        labels=InMemoryLabelSuggestions())      # sans base : les libellés ne survivent pas à la session
+        labels=InMemoryLabelSuggestions(),      # sans base : les libellés et les appareils ne survivent pas à la session
+        devices=InMemoryDeviceRegistry())
 
 
 def sqlite_ports(data_dir: str) -> DrivenPorts:
@@ -44,7 +47,8 @@ def sqlite_ports(data_dir: str) -> DrivenPorts:
         ledgers=SqliteLedgerRepository(database), locations=SqliteLocationPolicy(),
         registry=SqliteWalletRegistry(database, WalletRef(DEFAULT_WALLET_NAME, str(uuid.uuid4()))),
         importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
-        opener=SystemFileOpener(), clock=SystemClock(), labels=SqliteLabelSuggestions(database))
+        opener=SystemFileOpener(), clock=SystemClock(), labels=SqliteLabelSuggestions(database),
+        devices=SqliteDeviceRegistry(database))
 
 
 def sqlite_journal(data_dir: str) -> SyncJournal:

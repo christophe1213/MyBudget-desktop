@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
 from .dto import (AuthForm, AuthMode, ChartData, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
-                  LabelEntry,
+                  DeviceRow, LabelEntry,
                   PageFilter, PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
 
 
@@ -729,6 +729,18 @@ class SyncListener(ABC):
         """Demander aux appareils connectés d'envoyer leurs données."""
 
     @abstractmethod
+    def on_server_stopped(self) -> None:
+        """Le serveur s'est arrêté (ou va démarrer) : les numéros d'appareils connectés ne valent plus rien."""
+
+    @abstractmethod
+    def on_rename_device(self) -> None:
+        """Renommer l'appareil sélectionné dans la liste des appareils connus."""
+
+    @abstractmethod
+    def on_forget_device(self) -> None:
+        """Oublier l'appareil sélectionné (et sa date de dernière synchronisation)."""
+
+    @abstractmethod
     def on_device_connected(self, client: int, address: str) -> None: ...
 
     @abstractmethod
@@ -749,6 +761,18 @@ class SyncView(ABC):
     @abstractmethod
     def start_date_text(self) -> str:
         """Date de début saisie (JJ/MM/AAAA) ; vide = tout l'historique."""
+
+    @abstractmethod
+    def set_start_date_text(self, text: str) -> None:
+        """Propose une date de début (JJ/MM/AAAA ; vide = tout l'historique) : l'utilisateur peut la modifier."""
+
+    @abstractmethod
+    def show_devices(self, connected: Sequence[str], known: Sequence[DeviceRow]) -> None:
+        """Les appareils connectés en ce moment (une ligne de texte chacun) et la liste des appareils connus."""
+
+    @abstractmethod
+    def selected_device(self) -> Optional[str]:
+        """La clé de l'appareil sélectionné dans la liste des appareils connus (None si aucun)."""
 
     @abstractmethod
     def device_count(self) -> int: ...

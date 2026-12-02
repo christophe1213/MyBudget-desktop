@@ -7,12 +7,13 @@ from typing import Optional, Sequence
 import customtkinter as ctk
 
 from . import theme as t
-from ..contract.dto import Row
+from ..contract.dto import DeviceRow, Row
 from ..contract.interfaces import SyncListener, SyncView
 from ...sync_server import SyncEvent, SyncHTTPServer
 from .widgets import Column, Table, button, date_entry, label
 
 POLL_MS = 150   # fréquence à laquelle les événements du réseau sont repris dans le thread de l'interface
+NO_DEVICE = "Aucun appareil connecté."
 
 
 class CtkSyncView(SyncView):
@@ -25,7 +26,7 @@ class CtkSyncView(SyncView):
         self._status = ctk.StringVar(value="Synchronisation arrêtée")
         self._server_port = ctk.StringVar(value="8765")
         self._start_date = ctk.StringVar(value="")
-        self._devices = ctk.StringVar(value="Appareils connectés : 0")
+        self._devices = ctk.StringVar(value=NO_DEVICE)
         self._journal_location = ctk.StringVar(value="")
         self._qr = None
 
@@ -57,20 +58,34 @@ class CtkSyncView(SyncView):
         label(exchange, "Échange de données", "strong").pack(anchor="w", padx=18, pady=(14, 6))
         row = ctk.CTkFrame(exchange, fg_color="transparent")
         row.pack(anchor="w", padx=18)
-        label(row, "Envoyer à partir du (JJ/MM/AAAA)").pack(side="left", padx=(0, 10))
+        label(row, "Synchroniser à partir du (JJ/MM/AAAA)").pack(side="left", padx=(0, 10))
         date_entry(row, self._start_date, 150, allow_empty=True).pack(side="left")
-        label(exchange, "Vide = tout l'historique. Les opérations antérieures à cette date sont résumées dans les "
+        label(exchange, "Proposée d'après la dernière synchronisation de l'appareil connecté : vous pouvez la changer. "
+                        "Vide = tout l'historique. Les opérations antérieures à cette date sont résumées dans les "
                         "soldes de départ des catégories.", "muted", wraplength=800).pack(anchor="w", padx=18, pady=(4, 8))
         buttons = ctk.CTkFrame(exchange, fg_color="transparent")
         buttons.pack(anchor="w", padx=18, pady=(0, 6))
         button(buttons, "Envoyer", lambda: self._act("on_send"), "primary", 140).pack(side="left")
         button(buttons, "Récupérer", lambda: self._act("on_fetch"), "secondary", 140).pack(side="left", padx=10)
-        ctk.CTkLabel(exchange, textvariable=self._devices, text_color=t.TEXT, anchor="w").pack(
-            anchor="w", padx=18, pady=(0, 12))
+        ctk.CTkLabel(exchange, textvariable=self._devices, text_color=t.TEXT, anchor="w", justify="left",
+                     wraplength=800).pack(anchor="w", padx=18, pady=(0, 12))
+
+        known = ctk.CTkFrame(parent, fg_color=t.SURFACE, corner_radius=10)
+        known.pack(fill="x", pady=(0, 8))
+        header = ctk.CTkFrame(known, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(14, 6))
+        label(header, "Appareils connus", "strong").pack(side="left")
+        button(header, "Oublier", lambda: self._act("on_forget_device"), "ghost", 90).pack(side="right")
+        button(header, "Renommer", lambda: self._act("on_rename_device"), "ghost", 100).pack(side="right", padx=(0, 6))
+        table_holder = ctk.CTkFrame(known, fg_color="transparent")
+        table_holder.pack(fill="x", padx=18, pady=(0, 14))
+        self._known = Table(table_holder, [Column("name", "Appareil", 190), Column("address", "Dernière adresse", 125),
+                                           Column("seen", "Dernière visite", 125), Column("sent", "Dernier envoi", 125),
+                                           Column("received", "Dernière réception", 130)], height=4)
 
         label(parent, "Journal de synchronisation", "strong").pack(anchor="w")
         ctk.CTkLabel(parent, textvariable=self._journal_location, text_color=t.MUTED, anchor="w").pack(fill="x")
-        self._log = ctk.CTkTextbox(parent, height=170, fg_color=t.SURFACE, text_color=t.TEXT, font=t.font(12))
+        self._log = ctk.CTkTextbox(parent, height=130, fg_color=t.SURFACE, text_color=t.TEXT, font=t.font(12))
         self._log.pack(fill="both", expand=True, pady=(4, 0))
         self._log.configure(state="disabled")
 
@@ -80,6 +95,19 @@ class CtkSyncView(SyncView):
 
     def start_date_text(self) -> str:
         return self._start_date.get()
+
+    def set_start_date_text(self, text: str) -> None:
+        self._start_date.set(text)
+
+    def show_devices(self, connected: Sequence[str], known: Sequence[DeviceRow]) -> None:
+        self._devices.set("Appareils connectés :\n" + "\n".join(f"•  {line}" for line in connected) if connected
+                          else NO_DEVICE)
+        selected = self._known.selected_id()
+        self._known.show([Row(d.key, (d.name, d.address, d.last_seen, d.last_sent or "—", d.last_received or "—"),
+                              emphasis=d.connected) for d in known], selected)
+
+    def selected_device(self) -> Optional[str]:
+        return self._known.selected_id()
 
     def device_count(self) -> int:
         return self._server.client_count if self._server is not None and self._server.running else 0
@@ -139,6 +167,7 @@ class CtkSyncView(SyncView):
         if self._server is not None and self._server.running:
             self._status.set("Serveur déjà actif.")
             return
+        self._server_stopped()
         try:
             port = int(self._server_port.get().strip())
             self._server = SyncHTTPServer(port)
@@ -159,8 +188,14 @@ class CtkSyncView(SyncView):
         self._server = None
         self._qr_label.configure(image="", text="")
         self._qr = None
-        self._devices.set("Appareils connectés : 0")
         self._status.set("Serveur arrêté.")
+        self._server_stopped()
+
+    def _server_stopped(self) -> None:
+        """Les connexions n'existent plus : le contrôleur oublie leurs numéros (ils repartent de 1 au prochain démarrage)."""
+        self._devices.set(NO_DEVICE)
+        if self._listener is not None:
+            self._listener.on_server_stopped()
 
     def _schedule(self) -> None:
         self._after_id = self._parent.after(POLL_MS, self._pump)
@@ -178,7 +213,6 @@ class CtkSyncView(SyncView):
                     self._dispatch(event)
             finally:
                 self._busy = False
-        self._devices.set(f"Appareils connectés : {server.client_count}")
         self._schedule()
 
     def _dispatch(self, event: SyncEvent) -> None:

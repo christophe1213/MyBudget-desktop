@@ -173,3 +173,17 @@ class LabelSuggestion:
     label: str
     amount: int
     uses: int = 1
+
+
+@dataclass(frozen=True)
+class KnownDevice:
+    """Un appareil déjà connecté à la synchronisation. `key` l'identifie de façon stable (l'identifiant que l'appareil
+    annonce ; à défaut, son adresse IP : « ip:192.168.1.12 »). `renamed` : le nom a été choisi par l'utilisateur."""
+    key: str
+    name: str
+    address: str                                 # dernière adresse IP vue
+    first_seen: dt.datetime
+    last_seen: dt.datetime
+    last_sent: Optional[dt.datetime] = None      # dernier envoi PC -> appareil confirmé par l'appareil
+    last_received: Optional[dt.datetime] = None  # dernière réception appareil -> PC réussie
+    renamed: bool = False

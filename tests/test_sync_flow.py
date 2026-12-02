@@ -14,6 +14,7 @@ from suivi.adapters.driven.sync_journal import TextSyncJournal
 from suivi.adapters.driven.wiring import excel_ports
 from suivi.adapters.driving.gui.contract.interfaces import Dialogs
 from suivi.application.errors import StorageError
+from suivi.application.dto import KnownDevice
 from suivi.application.ports.outbound import SyncJournal
 from suivi.application.repere_format import ledgers_to_repere
 from suivi.application.use_cases.sync import SyncUseCase
@@ -316,6 +317,196 @@ class SyncFlowTest(unittest.TestCase):
         self.assertEqual(self.view.device_count(), 0)
         self.assertEqual(self.view.send("x"), 0)
         self.assertIsNone(self.client.recv_frame())
+
+    # ---- appareils reconnus et date proposée -------------------------------------------------------------------
+    KEY = "tablette-0001-abcdef"
+
+    def hello(self, key=None, name="Tablette de Thierry", client=None):
+        client = client or self.client
+        client.send_text(json.dumps({"type": "hello", "deviceId": key or self.KEY, "name": name}))
+        self.pump_until(lambda: self.journal().count("Appareil identifié") >= 1 or "ERREUR" in self.journal())
+
+    def registered(self, key=None):
+        return self.ports.devices.find(key or self.KEY)
+
+    def today_text(self) -> str:
+        return f"{dt.date.today():%d/%m/%Y}"
+
+    def pump_for(self, seconds=0.3):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.view._pump()
+            time.sleep(0.02)
+
+    def send_and_ack(self, client=None):
+        client = client or self.client
+        self.view._listener.on_send()
+        self.assertEqual(json.loads(client.recv_text())["type"], "data")
+        client.send_text(json.dumps({"type": "ack", "message": "Données reçues"}))
+        self.pump_until(lambda: "date de synchronisation enregistrée" in self.journal())
+
+    def test_hello_identifie_l_appareil(self):
+        self.hello()
+        device = self.registered()
+        self.assertEqual((device.name, device.address), ("Tablette de Thierry", "127.0.0.1"))
+        self.assertIn("Appareil identifié : Tablette de Thierry (127.0.0.1)", self.journal())
+        self.assertIn("Tablette de Thierry (127.0.0.1)", self.view._devices.get())
+        self.assertIn("jamais synchronisé", self.view._devices.get())
+
+    def test_hello_invalide_est_ignore_sans_couper_la_connexion(self):
+        self.client.send_text(json.dumps({"type": "hello", "deviceId": "x"}))
+        self.pump_until(lambda: "Identifiant d'appareil invalide" in self.journal())
+        self.assertEqual(self.ports.devices.all(), [])
+        self.assertEqual(self.view.device_count(), 1)
+
+    def test_envoi_confirme_par_ack_enregistre_la_date(self):
+        self.hello()
+        self.view._listener.on_send()
+        self.client.recv_text()
+        self.pump_for()
+        self.assertIsNone(self.registered().last_sent)                    # tant que l'appareil n'a pas confirmé
+        self.client.send_text(json.dumps({"type": "ack", "message": "Données reçues"}))
+        self.pump_until(lambda: self.registered().last_sent is not None)
+        self.assertEqual(self.registered().last_sent.date(), dt.date.today())
+        self.assertIsNone(self.registered().last_received)
+        self.assertIn("envoi réussi(e), date de synchronisation enregistrée", self.journal())
+
+    def test_envoi_refuse_ou_ack_inattendu_ne_retient_rien(self):
+        self.hello()
+        self.client.send_text(json.dumps({"type": "ack", "message": "rien n'a été envoyé"}))   # ack sans envoi
+        self.pump_for()
+        self.assertIsNone(self.registered().last_sent)
+        self.view._listener.on_send()
+        self.client.recv_text()
+        self.client.send_text(json.dumps({"type": "error", "message": "Refusé"}))              # l'appareil refuse
+        self.pump_until(lambda: "ERREUR" in self.journal())
+        self.client.send_text(json.dumps({"type": "ack", "message": "trop tard"}))
+        self.pump_for()
+        self.assertIsNone(self.registered().last_sent)
+
+    def test_reception_reussie_enregistre_la_date(self):
+        self.hello()
+        payload = self.incoming(principal_extra=[(D(2026, 9, 4), "bazar", "pain", 800)])
+        reply = self.client_sends(payload)
+        self.assertEqual(reply["type"], "ack")
+        self.assertEqual(self.registered().last_received.date(), dt.date.today())
+        self.assertIsNone(self.registered().last_sent)
+
+    def test_reception_refusee_ou_invalide_ne_retient_rien(self):
+        self.hello()
+        self.confirm.return_value = False
+        self.client_sends(self.incoming(principal_extra=[(D(2026, 9, 4), "bazar", "pain", 800)]))
+        self.assertIsNone(self.registered().last_received)
+        self.confirm.return_value = True
+        self.client_sends({"pas": "un format repere"})
+        self.assertIsNone(self.registered().last_received)
+
+    def test_appareil_sans_hello_est_identifie_par_son_adresse_a_sa_premiere_synchronisation(self):
+        self.assertEqual(self.ports.devices.all(), [])                    # rien n'est créé à la simple connexion
+        self.send_and_ack()
+        device = self.registered("ip:127.0.0.1")
+        self.assertEqual((device.name, device.address), ("Appareil 127.0.0.1", "127.0.0.1"))
+        self.assertIsNotNone(device.last_sent)
+
+    def test_la_date_est_proposee_une_fois_l_appareil_synchronise(self):
+        self.hello()
+        self.assertEqual(self.view.start_date_text(), "")                 # appareil jamais synchronisé : tout
+        self.send_and_ack()
+        self.assertEqual(self.view.start_date_text(), self.today_text())
+
+    def test_la_date_est_proposee_des_la_reconnexion(self):
+        self.hello()
+        self.send_and_ack()
+        self.view._start_date.set("")                                     # on repart d'un champ vide (nouvelle session)
+        self.view._listener._suggested = ""
+        self.client.close()
+        self.pump_until(lambda: self.view.device_count() == 0)
+        second = WsClient(self.view._server.port, self.view._server.token)
+        self.addCleanup(second.close)
+        self.pump_until(lambda: self.view.device_count() == 1)
+        self.hello(client=second)
+        self.assertEqual(self.view.start_date_text(), self.today_text())
+        self.assertIn("dernière synchronisation : envoi le " + self.today_text(), self.view._devices.get())
+
+    def test_la_date_saisie_par_l_utilisateur_n_est_jamais_ecrasee(self):
+        self.hello()
+        self.view._start_date.set("02/09/2026")                           # l'utilisateur choisit sa date
+        self.send_and_ack()
+        self.assertEqual(self.view.start_date_text(), "02/09/2026")
+
+    def test_un_nouvel_appareil_impose_tout_l_historique(self):
+        self.hello()
+        self.send_and_ack()
+        self.assertEqual(self.view.start_date_text(), self.today_text())
+        newcomer = WsClient(self.view._server.port, self.view._server.token)
+        self.addCleanup(newcomer.close)
+        self.pump_until(lambda: self.view.device_count() == 2)
+        self.hello(key="telephone-0002-xyz12", name="Téléphone", client=newcomer)
+        self.pump_until(lambda: self.registered("telephone-0002-xyz12") is not None)
+        self.pump_until(lambda: self.view.start_date_text() == "")        # un appareil jamais synchronisé : tout
+
+    def test_demander_les_donnees_transmet_la_date_de_depart(self):
+        self.view._start_date.set("02/09/2026")
+        self.view._listener.on_fetch()
+        self.assertEqual(json.loads(self.client.recv_text()), {"type": "request", "start": "2026-09-02"})
+        self.assertIn("depuis le 02/09/2026", self.journal())
+
+    def test_demander_avec_une_date_invalide(self):
+        self.view._start_date.set("31/02/2026")
+        self.view._listener.on_fetch()
+        self.dialogs.warning.assert_called()                              # rien n'a été envoyé
+        self.assertFalse(self.client.has_data(0.2))
+
+    def test_renommer_un_appareil(self):
+        self.hello()
+        self.view.selected_device = lambda: self.KEY
+        self.dialogs.ask_text.return_value = "  Tablette   du salon "
+        self.view._listener.on_rename_device()
+        self.assertEqual((self.registered().name, self.registered().renamed), ("Tablette du salon", True))
+        self.assertIn("Tablette du salon (127.0.0.1)", self.view._devices.get())
+        self.client.send_text(json.dumps({"type": "hello", "deviceId": self.KEY, "name": "Galaxy Tab"}))
+        self.pump_for()
+        self.assertEqual(self.registered().name, "Tablette du salon")     # le nom choisi n'est pas écrasé
+
+    def test_renommer_ou_oublier_sans_selection(self):
+        self.view.selected_device = lambda: None
+        self.view._listener.on_rename_device()
+        self.view._listener.on_forget_device()
+        self.assertEqual(self.dialogs.info.call_count, 2)
+        self.dialogs.ask_text.assert_not_called()
+
+    def test_oublier_un_appareil(self):
+        self.hello()
+        self.send_and_ack()
+        self.view.selected_device = lambda: self.KEY
+        self.dialogs.confirm.return_value = False
+        self.view._listener.on_forget_device()
+        self.assertIsNotNone(self.registered())                           # refusé : rien ne change
+        self.dialogs.confirm.return_value = True
+        self.view._listener.on_forget_device()
+        self.assertIsNone(self.registered())
+        self.assertIn("appareil oublié", self.journal())
+
+    def test_l_arret_du_serveur_oublie_les_numeros_de_connexion(self):
+        self.hello()
+        controller = self.view._listener
+        self.assertEqual(len(controller._peers), 1)
+        self.view.stop()
+        self.assertEqual(controller._peers, {})
+        self.assertEqual(self.view._devices.get(), "Aucun appareil connecté.")
+        self.assertIsNotNone(self.registered())                           # l'appareil reste connu
+
+    def test_une_memoire_des_appareils_en_panne_ne_casse_pas_la_synchronisation(self):
+        with patch.object(self.ports.devices, "save", side_effect=StorageError("base verrouillée")), \
+             patch.object(self.ports.devices, "find", side_effect=StorageError("base verrouillée")):
+            self.client.send_text(json.dumps({"type": "hello", "deviceId": self.KEY, "name": "Tablette"}))
+            self.pump_until(lambda: "Appareil identifié : Tablette" in self.journal())
+            self.view._listener.on_send()
+            self.assertEqual(json.loads(self.client.recv_text())["type"], "data")
+            self.client.send_text(json.dumps({"type": "ack", "message": "ok"}))
+            self.pump_until(lambda: "date de synchronisation enregistrée" in self.journal())
+            reply = self.client_sends(self.incoming())
+            self.assertEqual(reply["type"], "ack")
 
 
 class JournalAndUseCaseTest(unittest.TestCase):

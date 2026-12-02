@@ -36,6 +36,7 @@ from .application.use_cases.budget_transfer import BudgetTransferUseCase
 from .application.use_cases.budgets import BudgetsUseCase
 from .application.use_cases.categories import CategoriesUseCase
 from .application.use_cases.dashboard import DashboardUseCase
+from .application.use_cases.devices import DeviceMemoryUseCase
 from .application.use_cases.labels import LabelMemoryUseCase
 from .application.use_cases.reports import ReportsUseCase
 from .application.use_cases.settings import LedgerUseCase
@@ -137,7 +138,7 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
     # synchronisation (facultative : seulement avec un journal ET une vue qui sait l'afficher)
     if sync_journal is not None and isinstance(getattr(ui, "sync", None), SyncView):
         sync = SyncUseCase(session, wallets, ports.ledgers, sync_journal, ports.clock, events)
-        controllers.append(SyncController(events, d, ui.sync, sync))
+        controllers.append(SyncController(events, d, ui.sync, sync, DeviceMemoryUseCase(ports.devices, ports.clock)))
     application = Application(ui, wallets, controllers)
 
     # authentification (facultative : seulement si on fournit ses adaptateurs ET que l'interface sait l'afficher)

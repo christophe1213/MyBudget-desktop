@@ -16,7 +16,7 @@ from ...domain.model.transaction import Transaction
 from ...domain.model.wallet import WalletCatalog
 from ...domain.services.reports import Report
 from ...domain.model.transaction import Kind
-from ..dto import LabelSuggestion, LedgerFileContent, LocalSession
+from ..dto import KnownDevice, LabelSuggestion, LedgerFileContent, LocalSession
 
 
 class LedgerRepository(ABC):
@@ -136,6 +136,26 @@ class LabelSuggestions(ABC):
         """Paire déjà connue : on compte seulement une utilisation de plus (elle remonte dans les propositions)."""
 
 
+class DeviceRegistry(ABC):
+    """Mémoire des appareils de synchronisation : qui ils sont et quand ils ont été synchronisés la dernière fois.
+    Lève StorageError si le stockage est inaccessible."""
+
+    @abstractmethod
+    def all(self) -> list[KnownDevice]:
+        """Tous les appareils connus, le plus récemment vu en premier."""
+
+    @abstractmethod
+    def find(self, key: str) -> Optional[KnownDevice]: ...
+
+    @abstractmethod
+    def save(self, device: KnownDevice) -> None:
+        """Crée l'appareil ou met à jour celui qui porte la même clé."""
+
+    @abstractmethod
+    def forget(self, key: str) -> None:
+        """Oublie l'appareil (sans effet s'il est inconnu)."""
+
+
 @dataclass(frozen=True)
 class DrivenPorts:
     """Tout ce que `bootstrap` attend des adaptateurs pilotés (un lot cohérent)."""
@@ -148,6 +168,7 @@ class DrivenPorts:
     opener: FileOpener
     clock: Clock
     labels: LabelSuggestions
+    devices: DeviceRegistry
 
 
 # ---- authentification ------------------------------------------------------------------------------

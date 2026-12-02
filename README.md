@@ -22,7 +22,8 @@ Vos anciens fichiers (`transactions*.xlsx`, `portefeuilles.txt`, `journal_synchr
 Une seule base `repere.db`, au schéma de la version web (`adapters/driven/sqlite/schema.py`, migrations versionnées par
 `PRAGMA user_version`) : `wallet`, `category`, `transaction` (montants entiers, identifiants UUID), `app_setting`
 (portefeuille ouvert), `sync_log` (journal de synchronisation, remplace le `.txt`), `label_suggestion` (mémoire des
-libellés et montants, voir ci-dessous), et `app_user` / `sync_device` (créées par le schéma, pas encore utilisées : les
+libellés et montants, voir ci-dessous), `known_device` (appareils de synchronisation reconnus, voir
+`docs/synchronisation.md`), et `app_user` / `sync_device` (créées par le schéma, pas encore utilisées : les
 comptes restent dans `comptes.db`).
 
 **Sauvegarde avant migration** : quand l'application ouvre une base qui contient déjà des données et doit la faire passer
@@ -38,6 +39,11 @@ Le libellé se compare sans tenir compte de la casse ; dépenses et versements o
 les ajustements de solde (libellés automatiques) ne sont pas mémorisés, et un versement réparti sur plusieurs budgets
 compte pour son montant total. Un clic dans le champ ouvre la liste, la frappe la filtre (sans tenir compte des accents) ;
 choisir un libellé remplit aussi le montant. En mode `--excel`, la mémoire ne dure que le temps de la session.
+
+**Appareils de synchronisation** : chaque appareil se présente à la connexion (message `hello` : identifiant stable + nom) ;
+le PC retient son nom, sa dernière adresse IP et la date de sa dernière synchronisation réussie (envoi confirmé par l'appareil,
+réception fusionnée). À la connexion suivante, le champ « Synchroniser à partir du » est rempli tout seul avec cette date
+(modifiable ; jamais écrasée si vous en avez saisi une). Détails, protocole et règles : `docs/synchronisation.md`.
 
 - **Exporter vers Excel** (onglet Portefeuilles) : enregistre un portefeuille dans un classeur (Transactions, Catégories,
   Solde par date, Détail catégories, Paramètres).
@@ -224,6 +230,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
 | `test_label_suggestions.py` | Autocomplétion : filtrage (accents, casse), règle d'enregistrement, même contrat pour la mémoire de libellés en RAM et SQLite, migration V3 → V4 et sauvegarde de la base |
+| `test_devices.py` | Appareils de synchronisation : règles du cas d'usage (nom, date proposée), même contrat pour la RAM et SQLite, protocole (`hello`, `request` avec date), migration V4 → V5 |
 | `test_date_input.py` | Champ de date : masque de saisie, grille du calendrier, validation (sans écran) |
 | `test_budget_transfer.py` | Onglet Budget : transfert depuis un autre portefeuille, budget source modifiable, refus, restauration, SQLite |
 | `test_transfer_receiver.py` | Budget récepteur d'un transfert, suppression d'une opération enregistrée, navigation sans l'onglet Saisie |

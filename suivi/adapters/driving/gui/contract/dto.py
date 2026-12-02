@@ -143,6 +143,18 @@ QUICK_KINDS = (QUICK_EXPENSE, QUICK_DEPOSIT)
 
 
 @dataclass(frozen=True)
+class DeviceRow:
+    """Une ligne de la liste « Appareils connus » (les dates sont déjà mises en forme ; vide = jamais)."""
+    key: str
+    name: str
+    address: str
+    last_seen: str
+    last_sent: str
+    last_received: str
+    connected: bool
+
+
+@dataclass(frozen=True)
 class LabelEntry:
     """Un libellé déjà saisi et un de ses montants (autocomplétion des champs libellé et montant)."""
     deposit: bool       # True : libellé d'un versement ; False : libellé d'une dépense
