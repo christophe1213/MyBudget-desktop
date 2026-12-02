@@ -36,6 +36,7 @@ from .application.use_cases.budget_transfer import BudgetTransferUseCase
 from .application.use_cases.budgets import BudgetsUseCase
 from .application.use_cases.categories import CategoriesUseCase
 from .application.use_cases.dashboard import DashboardUseCase
+from .application.use_cases.labels import LabelMemoryUseCase
 from .application.use_cases.reports import ReportsUseCase
 from .application.use_cases.settings import LedgerUseCase
 from .application.use_cases.sync import SyncUseCase
@@ -130,8 +131,9 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
     # page « Transactions » (facultative : seulement si l'interface en fournit une vue)
     page_view = getattr(ui, "transactions_page", None)
     if isinstance(page_view, TransactionsPageView):
-        page = TransactionsPageUseCase(session, wallets, ports.ledgers, balances, ports.clock, events)
-        controllers.append(TransactionsPageController(events, d, page_view, page, wallets))
+        labels = LabelMemoryUseCase(ports.labels)
+        page = TransactionsPageUseCase(session, wallets, ports.ledgers, balances, ports.clock, events, labels)
+        controllers.append(TransactionsPageController(events, d, page_view, page, wallets, labels))
     # synchronisation (facultative : seulement avec un journal ET une vue qui sait l'afficher)
     if sync_journal is not None and isinstance(getattr(ui, "sync", None), SyncView):
         sync = SyncUseCase(session, wallets, ports.ledgers, sync_journal, ports.clock, events)

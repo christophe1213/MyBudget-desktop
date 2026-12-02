@@ -16,16 +16,26 @@ from typing import Callable, Optional, Sequence
 
 import customtkinter as ctk
 
-from ..contract.dto import (ALL, KIND_FILTERS, QUICK_EXPENSE, QUICK_KINDS, DepositForm, ExpenseForm, PageFilter,
-                            QuickEntryForm, Row, TransferForm)
+from ..contract.dto import (ALL, KIND_FILTERS, QUICK_DEPOSIT, QUICK_EXPENSE, QUICK_KINDS, DepositForm, ExpenseForm,
+                            LabelEntry, PageFilter, QuickEntryForm, Row, TransferForm)
 from ..contract.interfaces import TransactionsPageListener, TransactionsPageView
+from ..formatting import format_number
+from ..suggestions import Choice, amount_choices, label_choices
 from . import theme as t
+from .autocomplete import autocomplete_entry
 from .widgets import Column, Table, button, call, card, combo, date_entry, entry, field, label, segmented, tinted
 
 _STEPS = ("1 · Opération", "2 · Détails", "3 · Récapitulatif")
 BY_BUDGET = "Oui, par budget"
 NO_FEE, WITH_FEE = "Sans frais", "Avec frais"
 DATE = object()     # dans `_inputs` : champ de date avec calendrier
+
+
+class _Suggest:
+    """Dans `_inputs` : champ texte à autocomplétion (provider : texte tapé -> propositions ; on_pick : choix fait)."""
+
+    def __init__(self, provider: Callable[[str], Sequence[Choice]], on_pick: Optional[Callable[[Choice], None]] = None):
+        self.provider, self.on_pick = provider, on_pick
 _TONES = {"none": (t.SURFACE, t.MUTED), "ok": (t.GREEN_LIGHT, t.GREEN), "bad": (t.RED_LIGHT, t.RED)}
 
 _HISTORY_COLUMNS = (Column("date", "Date", 100), Column("type", "Type", 100), Column("budget", "Budget", 160),
@@ -104,7 +114,8 @@ class _Popup:
 
 def _inputs(parent, *specs) -> list:
     """Une ligne de champs « légende au-dessus » : (légende, variable, choix) ; avec des choix (même vides) = liste
-    déroulante, avec DATE = champ de date à calendrier. Retourne les champs créés, dans l'ordre."""
+    déroulante, avec DATE = champ de date à calendrier, avec un `_Suggest` = champ à autocomplétion. Retourne les
+    champs créés, dans l'ordre."""
     row = ctk.CTkFrame(parent, fg_color="transparent")
     row.pack(fill="x", padx=20, pady=(0, 14))
     widgets = []
@@ -114,6 +125,9 @@ def _inputs(parent, *specs) -> list:
         holder.grid(row=0, column=column, sticky="ew", padx=(0, 14) if column < len(specs) - 1 else 0)
         if choices is DATE:
             widget = date_entry(holder, variable, 10)
+            widget.pack(fill="x")
+        elif isinstance(choices, _Suggest):
+            widget = autocomplete_entry(holder, variable, 10, choices.provider, choices.on_pick)
             widget.pack(fill="x")
         else:
             widget = combo(holder, variable, 10, values=choices) if choices is not None else entry(holder, variable, 10)
@@ -128,6 +142,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self.current = ""
         self._screens: dict[str, ctk.CTkFrame] = {}
         self._form_origin = "choice"       # écran où ramène « Retour » dans un formulaire détaillé
+        self._label_entries: list[LabelEntry] = []   # libellés déjà saisis (autocomplétion)
         today = datetime.now().strftime("%d/%m/%Y")
         var = ctk.StringVar
         self._wallet = var()
@@ -338,9 +353,12 @@ class CtkTransactionsPageView(TransactionsPageView):
         form = card(screen)
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
-        _inputs(form, ("Date", self._e_date, DATE), ("Montant (Ar)", self._e_amount, None))
-        self._e_budget_combo = _inputs(form, ("Catégorie de budget", self._e_budget, ()),
-                                       ("Libellé", self._e_label, None))[0]
+        expense = lambda: False  # noqa: E731
+        first = _inputs(form, ("Date", self._e_date, DATE),
+                        ("Montant (Ar)", self._e_amount, self._amount_suggest(expense, self._e_label)))
+        self._e_budget_combo = _inputs(
+            form, ("Catégorie de budget", self._e_budget, ()),
+            ("Libellé", self._e_label, self._label_suggest(expense, self._e_amount, lambda: first[1])))[0]
         self._form_footer(form, "Ajouter à la liste", "on_add_expense")
 
     def get_expense_form(self) -> ExpenseForm:
@@ -357,8 +375,10 @@ class CtkTransactionsPageView(TransactionsPageView):
         form = card(screen)
         form.pack(fill="x")
         ctk.CTkFrame(form, height=14, fg_color="transparent").pack()
-        _inputs(form, ("Date", self._d_date, DATE), ("Montant versé (Ar)", self._d_total, None),
-                ("Libellé", self._d_label, None))
+        deposit, fields = (lambda: True), []
+        fields += _inputs(form, ("Date", self._d_date, DATE),
+                          ("Montant versé (Ar)", self._d_total, self._amount_suggest(deposit, self._d_label)),
+                          ("Libellé", self._d_label, self._label_suggest(deposit, self._d_total, lambda: fields[1])))
         label(form, "Panier de budgets : ajoutez les budgets à alimenter. Suggestion = coût par jour × jours − solde "
                     "restant, modifiable.", "muted", wraplength=720).pack(anchor="w", padx=20, pady=(0, 8))
         inner = ctk.CTkFrame(form, fg_color="transparent")
@@ -549,17 +569,39 @@ class CtkTransactionsPageView(TransactionsPageView):
         holder = field(first, "Date")
         holder.pack(side="left", padx=(0, 10))
         date_entry(holder, self._q_date, 140, on_submit=add).pack(anchor="w")
-        for caption, width, variable, attribute in (("Libellé", 210, self._q_label, "_q_label_entry"),
-                                                    ("Montant (Ar)", 130, self._q_amount, "_q_amount_entry")):
+        is_deposit = lambda: self._q_kind.get() == QUICK_DEPOSIT  # noqa: E731
+        label_spec = self._label_suggest(is_deposit, self._q_amount, lambda: self._q_amount_entry)
+        amount_spec = self._amount_suggest(is_deposit, self._q_label)
+        for caption, width, variable, attribute, spec in (
+                ("Libellé", 210, self._q_label, "_q_label_entry", label_spec),
+                ("Montant (Ar)", 130, self._q_amount, "_q_amount_entry", amount_spec)):
             holder = field(first, caption)
             holder.pack(side="left", padx=(0, 10))
-            widget = self._keep(attribute, entry(holder, variable, width))
+            widget = self._keep(attribute, autocomplete_entry(holder, variable, width, spec.provider, spec.on_pick,
+                                                              on_submit=add))
             widget.pack(anchor="w")
-            widget.bind("<Return>", lambda _event: add())
         holder = field(second, "Type")
         holder.pack(side="left", padx=(0, 10))
         segmented(holder, self._q_kind, QUICK_KINDS, 190).pack(anchor="w")
         button(second, "+ Ajouter", add, "primary", 110).pack(side="left", pady=(22, 0))
+
+    # ---- autocomplétion des libellés et des montants -------------------------------------------------------------
+    def show_label_suggestions(self, entries: Sequence[LabelEntry]) -> None:
+        self._label_entries = list(entries)
+
+    def _label_suggest(self, is_deposit: Callable[[], bool], amount_variable, amount_field: Callable[[], object]) -> _Suggest:
+        """Libellés déjà saisis ; en choisir un remplit aussi le montant, puis le curseur passe au champ montant."""
+        def picked(choice: Choice) -> None:
+            if choice.amount is not None:
+                amount_variable.set(format_number(choice.amount))
+            target = amount_field()
+            if target is not None:
+                target.focus_set()
+        return _Suggest(lambda typed: label_choices(self._label_entries, typed, is_deposit()), picked)
+
+    def _amount_suggest(self, is_deposit: Callable[[], bool], label_variable) -> _Suggest:
+        """Montants déjà saisis pour le libellé qui est dans le champ libellé."""
+        return _Suggest(lambda typed: amount_choices(self._label_entries, label_variable.get(), typed, is_deposit()))
 
     def get_quick_form(self) -> QuickEntryForm:
         return QuickEntryForm(self._q_label.get(), self._q_amount.get(), self._q_kind.get(), self._q_date.get())

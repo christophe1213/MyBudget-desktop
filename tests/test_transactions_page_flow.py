@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from suivi.adapters.driven.wiring import sqlite_ports
 from suivi.adapters.driving.gui.contract.dto import (ALL, QUICK_DEPOSIT, QUICK_EXPENSE, DepositForm, ExpenseForm,
-                                                     PageFilter, QuickEntryForm, TransferForm)
+                                                     LabelEntry, PageFilter, QuickEntryForm, TransferForm)
 from suivi.adapters.driving.gui.contract.interfaces import Dialogs, TransactionsPageView
 from suivi.application.errors import StorageError
 from suivi.application.use_cases.transactions_page import DEFAULT_BUDGET
@@ -465,6 +465,50 @@ class PageFlowTest(unittest.TestCase):
         self.view.show_screen.assert_called_with("list")
         self.assertEqual(len(self._page_use_case().pending()), 1)
 
+    # ---- mémoire des libellés et montants (autocomplétion) ---------------------------------------------------
+    def remembered(self):
+        return [(s.kind, s.label, s.amount, s.uses) for s in self.ports.labels.all(50)]
+
+    def test_depense_enregistree_alimente_les_suggestions(self):
+        self.expense()
+        self.assertEqual(self.remembered(), [])                          # rien tant que le brouillon n'est pas enregistré
+        self.page.on_validate()
+        self.assertEqual(self.remembered(), [(Kind.EXPENSE, "riz", 3000, 1)])
+        self.assertEqual(self.view.show_label_suggestions.call_args[0][0], [LabelEntry(False, "riz", 3000)])
+
+    def test_regle_d_enregistrement_des_libelles(self):
+        for amount in ("3 000", "3 000", "3 500"):                       # nouveau / identique / même libellé, autre montant
+            self.expense(amount=amount)
+            self.page.on_validate()
+        self.assertEqual(sorted(self.remembered(), key=lambda r: r[2]),
+                         [(Kind.EXPENSE, "riz", 3000, 2), (Kind.EXPENSE, "riz", 3500, 1)])
+
+    def test_versement_repartit_est_memorise_pour_son_montant_total(self):
+        self.page.on_add_deposit()                                       # 200 000 répartis sur le budget par défaut
+        self.page.on_validate()
+        self.assertEqual(self.remembered(), [(Kind.DEPOSIT, "Paie de novembre", 200000, 1)])
+
+    def test_transferts_et_ajustements_ne_sont_pas_memorises(self):
+        self.page.on_add_transfer()
+        self.view.get_real_balance_text.return_value = "50000"
+        self.page.on_adjust()
+        self.page.on_validate_anyway()
+        self.assertEqual(self.remembered(), [])
+
+    def test_ligne_retiree_du_brouillon_n_est_pas_memorisee(self):
+        self.expense()
+        self.view.get_pending_selection.return_value = [0]
+        self.page.on_remove_pending()
+        self.expense(amount="4 000")
+        self.page.on_validate()
+        self.assertEqual(self.remembered(), [(Kind.EXPENSE, "riz", 4000, 1)])
+
+    def test_memoire_inaccessible_n_empeche_pas_l_enregistrement(self):
+        self.expense()
+        with patch.object(self.ports.labels, "add", side_effect=StorageError("base verrouillée")):
+            self.page.on_validate()
+        self.assertEqual(len(self.stored().transactions), 5)             # la dépense est bien enregistrée
+
 
 class PageWithRealViewTest(unittest.TestCase):
     """La vraie vue customtkinter (bibliothèques simulées) branchée sur un vrai stockage SQLite."""
@@ -577,6 +621,33 @@ class PageWithRealViewTest(unittest.TestCase):
             stored = ports.ledgers.load(ports.registry.load().active_ref.location)
             self.assertEqual([(t.kind, t.amount, t.date) for t in stored.transactions],
                              [(Kind.EXPENSE, 1500, dt.date.today()), (Kind.DEPOSIT, 9000, dt.date.today())])
+        forget_gui_modules()
+
+
+    def test_la_vue_propose_les_libelles_deja_saisis(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            ui.dialogs = MagicMock(spec=Dialogs)
+            ports = sqlite_ports(folder)
+            for kind, label, amount in ((Kind.EXPENSE, "Café", 2000), (Kind.EXPENSE, "Café", 2500),
+                                        (Kind.EXPENSE, "Carburant", 30000), (Kind.DEPOSIT, "Salaire", 800000)):
+                ports.labels.add(kind, label, amount)
+            build_application(ui, ports, folder, "Test").start()
+            page = ui.transactions_page
+            self.assertEqual(len(page._label_entries), 4)
+            labels = page._label_suggest(lambda: False, page._e_amount, lambda: None)
+            self.assertEqual(sorted((c.value, c.detail) for c in labels.provider("cafe")),
+                             [("Café", "2 000 Ar"), ("Café", "2 500 Ar")])             # sans accent ni majuscule
+            self.assertEqual(sorted(c.value for c in labels.provider("")), ["Café", "Café", "Carburant"])  # pas le salaire
+            page._e_label.set("café")
+            amounts = page._amount_suggest(lambda: False, page._e_label)
+            self.assertEqual(sorted(c.value for c in amounts.provider("")), ["2 000", "2 500"])
+            self.assertEqual([c.value for c in amounts.provider("25")], ["2 500"])
+            labels.on_pick(next(c for c in labels.provider("") if c.amount == 2500))    # choix de « Café 2 500 Ar »
+            self.assertEqual(page._e_amount.get(), "2 500")
         forget_gui_modules()
 
 

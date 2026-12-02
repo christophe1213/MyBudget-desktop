@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Optional
 
 from ..domain.model.ledger import Ledger
-from ..domain.model.transaction import Transaction
+from ..domain.model.transaction import Kind, Transaction
 
 
 @dataclass(frozen=True)
@@ -164,3 +164,12 @@ class PageSummary:
     entries: int               # entrées du mois en cours
     exits: int                 # sorties du mois en cours
     month: dt.date             # un jour du mois concerné
+
+
+@dataclass(frozen=True)
+class LabelSuggestion:
+    """Un libellé déjà saisi avec un de ses montants (proposé à l'autocomplétion) ; `uses` = nombre de saisies."""
+    kind: Kind
+    label: str
+    amount: int
+    uses: int = 1

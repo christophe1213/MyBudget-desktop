@@ -21,8 +21,23 @@ Vos anciens fichiers (`transactions*.xlsx`, `portefeuilles.txt`, `journal_synchr
 
 Une seule base `repere.db`, au schéma de la version web (`adapters/driven/sqlite/schema.py`, migrations versionnées par
 `PRAGMA user_version`) : `wallet`, `category`, `transaction` (montants entiers, identifiants UUID), `app_setting`
-(portefeuille ouvert), `sync_log` (journal de synchronisation, remplace le `.txt`), et `app_user` / `sync_device`
-(créées par le schéma, pas encore utilisées : les comptes restent dans `comptes.db`).
+(portefeuille ouvert), `sync_log` (journal de synchronisation, remplace le `.txt`), `label_suggestion` (mémoire des
+libellés et montants, voir ci-dessous), et `app_user` / `sync_device` (créées par le schéma, pas encore utilisées : les
+comptes restent dans `comptes.db`).
+
+**Sauvegarde avant migration** : quand l'application ouvre une base qui contient déjà des données et doit la faire passer
+à un schéma plus récent, elle en garde d'abord une copie, `repere.db.bak-v3` (= la base telle qu'elle était au schéma 3).
+Une copie par version, jamais écrasée ; une base neuve n'est pas copiée. Une base migrée ne s'ouvre plus avec une version
+plus ancienne de l'application : cette copie permet de revenir en arrière.
+
+**Autocomplétion des libellés et des montants** (formulaires de dépense et de versement, saisie rapide) : à
+l'enregistrement du brouillon, chaque (libellé, montant) saisi est mémorisé dans la table `label_suggestion` ; la table
+`transaction` n'est pas touchée. Règle : libellé inconnu → enregistré ; même libellé avec un autre montant → enregistré ;
+même libellé et même montant → rien (on compte seulement une utilisation de plus, ce qui le fait remonter dans la liste).
+Le libellé se compare sans tenir compte de la casse ; dépenses et versements ont chacun leur mémoire. Les transferts et
+les ajustements de solde (libellés automatiques) ne sont pas mémorisés, et un versement réparti sur plusieurs budgets
+compte pour son montant total. Un clic dans le champ ouvre la liste, la frappe la filtre (sans tenir compte des accents) ;
+choisir un libellé remplit aussi le montant. En mode `--excel`, la mémoire ne dure que le temps de la session.
 
 - **Exporter vers Excel** (onglet Portefeuilles) : enregistre un portefeuille dans un classeur (Transactions, Catégories,
   Solde par date, Détail catégories, Paramètres).
@@ -208,6 +223,8 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_dashboard.py` | Soldes par budget, flux par jour, filtre entre deux dates (valide et invalide), raccourcis, camembert et courbes |
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
+| `test_label_suggestions.py` | Autocomplétion : filtrage (accents, casse), règle d'enregistrement, même contrat pour la mémoire de libellés en RAM et SQLite, migration V3 → V4 et sauvegarde de la base |
+| `test_date_input.py` | Champ de date : masque de saisie, grille du calendrier, validation (sans écran) |
 | `test_budget_transfer.py` | Onglet Budget : transfert depuis un autre portefeuille, budget source modifiable, refus, restauration, SQLite |
 | `test_transfer_receiver.py` | Budget récepteur d'un transfert, suppression d'une opération enregistrée, navigation sans l'onglet Saisie |
 | `test_category_openings.py` | Solde de départ par catégorie : domaine, soldes, budget, Excel, SQLite, synchronisation, écran Catégories |

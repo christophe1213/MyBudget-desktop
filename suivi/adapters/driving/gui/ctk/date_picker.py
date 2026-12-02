@@ -12,7 +12,6 @@ n'y voient rien. Toute la logique (masque de saisie, validation, grille du mois)
 from __future__ import annotations
 
 import datetime as dt
-import tkinter as tk
 from typing import Callable, Optional
 
 import customtkinter as ctk
@@ -21,6 +20,7 @@ from ..date_input import WEEKDAYS, DateFieldModel, mask_date_text, month_grid, m
 from ..formatting import format_date
 from . import theme as t
 from .icons import calendar_icon
+from .popup import FloatingPopup
 
 _CELL_WIDTH, _CELL_HEIGHT = 34, 30
 _IGNORED_KEYS = ("Return", "KP_Enter", "Escape", "Down", "Up", "Tab", "ISO_Left_Tab")
@@ -40,7 +40,6 @@ class _DatePicker:
         self._var = variable
         self._model = DateFieldModel(variable.get(), allow_empty)
         self._on_change, self._on_submit = on_change, on_submit
-        self._popup: Optional[tk.Toplevel] = None
         self._view = self._model.month_to_show(variable.get())
         self._days: list = []
         self._title = None
@@ -56,15 +55,13 @@ class _DatePicker:
         self._entry = ctk.CTkEntry(self.frame, textvariable=variable, height=height - 4, border_width=0,
                                    fg_color=t.WHITE, text_color=t.TEXT, font=t.font(13))
         self._entry.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=2)
+        self._popup = FloatingPopup(self.frame)
 
         for sequence, handler in (("<KeyRelease>", self._on_key), ("<Return>", self._on_return),
                                   ("<KP_Enter>", self._on_return), ("<FocusIn>", self._on_focus_in),
                                   ("<FocusOut>", self._on_focus_out), ("<Down>", lambda _e: self.open()),
                                   ("<Escape>", lambda _e: self.close())):
             self._entry.bind(sequence, handler)
-        self._root = self.frame.winfo_toplevel()
-        self._root.bind("<Button-1>", self._on_root_click, add="+")
-        self._root.bind("<Configure>", self._on_root_configure, add="+")
         self.frame.bind("<Destroy>", lambda _e: self.close())
 
     # ---- saisie au clavier ---------------------------------------------------------------------------
@@ -102,35 +99,19 @@ class _DatePicker:
 
     # ---- calendrier --------------------------------------------------------------------------------
     def toggle(self) -> None:
-        self.close() if self._popup is not None else self.open()
+        self.close() if self._popup.is_open else self.open()
 
     def open(self) -> None:
-        if self._popup is not None:
+        if self._popup.is_open:
             return
         self._model.begin(self._var.get())
         self._view = self._model.month_to_show(self._var.get())
-        top = tk.Toplevel(self._root)
-        top.withdraw()
-        top.overrideredirect(True)                   # pas de barre de titre : une simple fenêtre flottante
-        top.configure(bg=t.BORDER)                   # liseré d'1 pixel
-        self._popup = top
-        self._build_popup(top)
-        self._render()
-        top.update_idletasks()
-        self._place(top)
-        top.deiconify()
-        top.lift()
-        top.attributes("-topmost", True)
+        self._popup.show(self._build_popup)
         self._entry.focus_set()                      # Échap fonctionne tant que le calendrier est ouvert
 
     def close(self) -> None:
-        popup, self._popup = self._popup, None
+        self._popup.close()
         self._days, self._title = [], None
-        if popup is not None:
-            try:
-                popup.destroy()
-            except tk.TclError:
-                pass                                 # la fenêtre est déjà détruite
 
     def pick(self, day: dt.date) -> None:
         self._commit(format_date(day))
@@ -144,10 +125,8 @@ class _DatePicker:
         self._view = shift_month(*self._view, delta)
         self._render()
 
-    def _build_popup(self, top) -> None:
-        body = ctk.CTkFrame(top, fg_color=t.WHITE, corner_radius=0)
-        body.pack(padx=1, pady=1)
-
+    def _build_popup(self, body) -> None:
+        self._days = []
         header = ctk.CTkFrame(body, fg_color="transparent")
         header.pack(fill="x", padx=t.SPACE_MD, pady=(t.SPACE_MD, t.SPACE_XS))
         header.grid_columnconfigure(1, weight=1)
@@ -179,6 +158,7 @@ class _DatePicker:
             ctk.CTkButton(footer, text="Effacer", width=70, height=28, corner_radius=t.RADIUS_SM,
                           fg_color="transparent", hover_color=t.HOVER, text_color=t.MUTED, font=t.font(12),
                           command=self.clear).pack(side="right")
+        self._render()
 
     def _render(self) -> None:
         """Remplit la grille du mois affiché (les 42 boutons sont créés une fois, puis seulement reconfigurés)."""
@@ -197,26 +177,3 @@ class _DatePicker:
             button.configure(text=str(day.day), border_width=1 if is_today and not is_selected else 0,
                              border_color=t.GREEN, font=t.font(12, "bold" if is_selected or is_today else "normal"),
                              command=lambda d=day: self.pick(d), **colors)
-
-    def _place(self, top) -> None:
-        """Sous le champ, ou au-dessus s'il n'y a pas assez de place ; toujours dans l'écran."""
-        width, height = top.winfo_reqwidth(), top.winfo_reqheight()
-        x = self.frame.winfo_rootx()
-        y = self.frame.winfo_rooty() + self.frame.winfo_height() + t.SPACE_XS
-        if y + height > top.winfo_screenheight():
-            y = max(0, self.frame.winfo_rooty() - height - t.SPACE_XS)
-        x = max(0, min(x, top.winfo_screenwidth() - width - t.SPACE_SM))
-        top.geometry(f"+{x}+{y}")
-
-    # ---- fermeture automatique ---------------------------------------------------------------------
-    def _on_root_click(self, event) -> None:
-        """Un clic en dehors du champ ferme le calendrier (les clics dans le calendrier n'arrivent pas jusqu'ici)."""
-        if self._popup is None:
-            return
-        widget, own = str(event.widget), str(self.frame)
-        if widget != own and not widget.startswith(own + "."):
-            self.close()
-
-    def _on_root_configure(self, event) -> None:
-        if self._popup is not None and event.widget is self._root:     # la fenêtre a bougé ou changé de taille
-            self.close()

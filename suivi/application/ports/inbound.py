@@ -18,8 +18,8 @@ from ...domain.services.dashboard import BudgetShares, FlowSeries
 from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
-from ..dto import (CategoryInfo, ImportPreview, PageSummary, PendingLine, Registration, SyncExport, SyncPreview,
-                   SyncReport, UserInfo, WalletImportPreview, WalletSummary)
+from ..dto import (CategoryInfo, ImportPreview, LabelSuggestion, PageSummary, PendingLine, Registration, SyncExport,
+                   SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
 
 
 class EventSource(ABC):
@@ -413,3 +413,16 @@ class SynchronizeData(ABC):
 
     @abstractmethod
     def journal_location(self) -> str: ...
+
+
+class ManageLabelSuggestions(ABC):
+    """Libellés et montants déjà saisis, proposés à l'autocomplétion des formulaires."""
+
+    @abstractmethod
+    def suggestions(self, limit: int = 300) -> list[LabelSuggestion]:
+        """Les paires libellé + montant les plus utilisées, les plus fréquentes d'abord."""
+
+    @abstractmethod
+    def remember(self, kind: Kind, label: str, amount: int) -> bool:
+        """Mémorise une saisie. True si elle a été enregistrée : libellé nouveau, ou même libellé avec un autre montant.
+        False si la paire (libellé, montant) était déjà connue (ou vide : libellé sans texte, montant nul)."""

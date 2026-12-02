@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from suivi.adapters.driving.gui.contract import interfaces as v
+from suivi.adapters.driven.memory_labels import InMemoryLabelSuggestions
 from suivi.application.dto import LedgerFileContent
 from suivi.application.errors import StorageError
 from suivi.application.naming import slug
@@ -126,7 +127,7 @@ def make_ports() -> DrivenPorts:
     return DrivenPorts(ledgers=InMemoryLedgers(), locations=InMemoryLocations(), registry=InMemoryRegistry(),
                        importer=FakeImporter(), exporter=FakeExporter(), files=InMemoryLedgerFiles(),
                        opener=RecordingOpener(),
-                       clock=FixedClock())
+                       clock=FixedClock(), labels=InMemoryLabelSuggestions())
 
 
 def make_ui() -> SimpleNamespace:

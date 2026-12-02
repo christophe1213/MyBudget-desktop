@@ -15,7 +15,8 @@ from ...domain.model.ledger import Ledger
 from ...domain.model.transaction import Transaction
 from ...domain.model.wallet import WalletCatalog
 from ...domain.services.reports import Report
-from ..dto import LedgerFileContent, LocalSession
+from ...domain.model.transaction import Kind
+from ..dto import LabelSuggestion, LedgerFileContent, LocalSession
 
 
 class LedgerRepository(ABC):
@@ -113,6 +114,28 @@ class Clock(ABC):
     def now(self) -> dt.datetime: ...
 
 
+class LabelSuggestions(ABC):
+    """Mémoire des libellés et montants déjà saisis (autocomplétion). Table à part : les transactions ne sont jamais
+    modifiées. Une paire (type, libellé, montant) y figure au plus une fois ; le libellé est comparé sans tenir compte
+    de la casse. Lève StorageError si le stockage est inaccessible."""
+
+    @abstractmethod
+    def all(self, limit: int) -> list[LabelSuggestion]:
+        """Les `limit` paires les plus utilisées (puis les plus récentes), toutes natures confondues."""
+
+    @abstractmethod
+    def exists(self, kind: Kind, label: str, amount: int) -> bool:
+        """Cette paire libellé + montant est-elle déjà connue pour ce type d'opération ?"""
+
+    @abstractmethod
+    def add(self, kind: Kind, label: str, amount: int) -> None:
+        """Mémorise une nouvelle paire."""
+
+    @abstractmethod
+    def touch(self, kind: Kind, label: str, amount: int) -> None:
+        """Paire déjà connue : on compte seulement une utilisation de plus (elle remonte dans les propositions)."""
+
+
 @dataclass(frozen=True)
 class DrivenPorts:
     """Tout ce que `bootstrap` attend des adaptateurs pilotés (un lot cohérent)."""
@@ -124,6 +147,7 @@ class DrivenPorts:
     files: LedgerFiles
     opener: FileOpener
     clock: Clock
+    labels: LabelSuggestions
 
 
 # ---- authentification ------------------------------------------------------------------------------

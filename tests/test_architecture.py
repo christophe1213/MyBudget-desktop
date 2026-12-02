@@ -109,6 +109,7 @@ class ArchitectureTest(unittest.TestCase):
             neutral = module.startswith(("suivi.adapters.driving.gui.contract", "suivi.adapters.driving.gui.controllers")) \
                 or module in ("suivi.adapters.driving.gui.chart_painter", "suivi.adapters.driving.gui.dashboard_painter",
                               "suivi.adapters.driving.gui.formatting", "suivi.adapters.driving.gui.date_input",
+                              "suivi.adapters.driving.gui.suggestions",
                               "suivi.adapters.driving.gui.parsing", "suivi.adapters.driving.gui.view_support")
             return neutral and (target.startswith(("tkinter", "customtkinter"))
                                 or target.startswith(("suivi.adapters.driving.gui.tk", "suivi.adapters.driving.gui.ctk")))

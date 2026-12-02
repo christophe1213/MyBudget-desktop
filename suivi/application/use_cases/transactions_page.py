@@ -14,7 +14,7 @@ from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operati
 from ..dto import PageSummary, PendingLine
 from ..errors import CoverNeeded, StorageError
 from ..events import Event, EventEmitter
-from ..ports.inbound import ManageTransactionsPage, ManageWallets
+from ..ports.inbound import ManageLabelSuggestions, ManageTransactionsPage, ManageWallets
 from ..ports.outbound import Clock, LedgerRepository
 from ..session import LedgerSession
 
@@ -28,7 +28,8 @@ class TransactionsPageUseCase(ManageTransactionsPage):
     échoue, les portefeuilles déjà écrits sont remis dans leur état d'origine."""
 
     def __init__(self, session: LedgerSession, wallets: ManageWallets, ledgers: LedgerRepository,
-                 balances: BalanceCalculator, clock: Clock, events: EventEmitter):
+                 balances: BalanceCalculator, clock: Clock, events: EventEmitter,
+                 labels: Optional[ManageLabelSuggestions] = None):
         self._session = session
         self._wallets = wallets
         self._ledgers = ledgers
@@ -37,6 +38,8 @@ class TransactionsPageUseCase(ManageTransactionsPage):
         self._events = events
         self._drafts: dict[str, list[PendingLine]] = {}      # emplacement du portefeuille -> brouillon
         self._groups = itertools.count(1)
+        self._labels = labels
+        self._typed: dict[str, set[int]] = {}   # emplacement -> groupes saisis par l'utilisateur (dépense, versement)
 
     # ---- lecture -------------------------------------------------------------------------------------------
     def summary(self) -> PageSummary:
@@ -105,19 +108,22 @@ class TransactionsPageUseCase(ManageTransactionsPage):
     def pending(self) -> list[PendingLine]:
         return list(self._draft())
 
-    def _add(self, transactions, wallet: str = "") -> None:
+    def _add(self, transactions, wallet: str = "") -> int:
         group = next(self._groups)
         self._draft().extend(PendingLine(group, wallet, t) for t in transactions)
+        return group
 
     def _known(self) -> list[str]:
         return self._session.ledger.categories + [DEFAULT_BUDGET]
 
     def add_expense(self, day: dt.date, category: str, label: str, amount: int) -> None:
-        self._add([ops.new_expense(day, category, label, amount, self._known())])
+        group = self._add([ops.new_expense(day, category, label, amount, self._known())])
+        self._typed.setdefault(self._session.location, set()).add(group)
 
     def add_deposit(self, day: dt.date, label: str, total: int, lines: list[BasketLine]) -> int:
         plan = ops.plan_deposit(day, label, total, lines, DEFAULT_BUDGET, self._known())
-        self._add(plan.transactions)
+        group = self._add(plan.transactions)
+        self._typed.setdefault(self._session.location, set()).add(group)
         return plan.rest
 
     def _remaining(self) -> dict[str, int]:
@@ -217,6 +223,26 @@ class TransactionsPageUseCase(ManageTransactionsPage):
                     pass
             raise
         self._drafts[self._session.location] = []
+        self._remember_labels(lines)
         if plans:
             self._events.emit(Event.CATALOG_CHANGED)   # l'onglet Portefeuilles recompte les transactions
         return len(lines)
+
+    def _remember_labels(self, lines: list[PendingLine]) -> None:
+        """Après l'enregistrement : mémorise (libellé, montant) de ce que l'utilisateur a saisi, pour l'autocomplétion.
+        Les transferts et les ajustements de solde (libellés automatiques) n'en font pas partie. Un versement réparti
+        sur plusieurs budgets compte pour son montant total. Cette mémoire ne doit jamais empêcher un enregistrement :
+        si elle est inaccessible, on continue."""
+        typed = self._typed.pop(self._session.location, set())
+        if self._labels is None or not typed:
+            return
+        groups: dict[int, list[Transaction]] = {}
+        for line in lines:
+            if line.group in typed and not line.wallet:
+                groups.setdefault(line.group, []).append(line.transaction)
+        for transactions in groups.values():
+            first = transactions[0]
+            try:
+                self._labels.remember(first.kind, first.label, sum(t.amount for t in transactions))
+            except StorageError:
+                return

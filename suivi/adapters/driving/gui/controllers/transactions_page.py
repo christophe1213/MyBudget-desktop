@@ -4,13 +4,14 @@ import datetime as dt
 from typing import Optional
 
 from .....application.dto import PendingLine
-from .....application.errors import CoverNeeded
-from .....application.ports.inbound import EventSource, ManageTransactionsPage, ManageWallets
+from .....application.errors import CoverNeeded, StorageError
+from .....application.ports.inbound import (EventSource, ManageLabelSuggestions, ManageTransactionsPage,
+                                            ManageWallets)
 from .....domain.model.errors import DomainError
 from .....domain.model.transaction import Kind
 from .....domain.services.transaction_ops import (EXPENSE_TITLE, FEE_TITLE, TRANSFER_IN_TITLE, TRANSFER_TITLE,
                                                   BasketLine, Operation, TransferLine)
-from ..contract.dto import ALL, QUICK_DEPOSIT, Row
+from ..contract.dto import ALL, QUICK_DEPOSIT, LabelEntry, Row
 from ..contract.interfaces import Dialogs, TransactionsPageListener, TransactionsPageView
 from ..formatting import format_ar, format_date, format_month, format_percent
 from ..parsing import InvalidInput, parse_amount, parse_date, parse_non_negative_int
@@ -30,11 +31,13 @@ class TransactionsPageController(Controller, TransactionsPageListener):
     Le brouillon est tenu par le cas d'usage ; ce contrôleur ne garde que les paniers en cours de saisie."""
 
     def __init__(self, events: EventSource, dialogs: Dialogs, view: TransactionsPageView,
-                 page: ManageTransactionsPage, wallets: ManageWallets):
+                 page: ManageTransactionsPage, wallets: ManageWallets,
+                 labels: Optional[ManageLabelSuggestions] = None):
         super().__init__(events, dialogs)
         self._view = view
         self._page = page
         self._wallets = wallets
+        self._labels = labels
         self._operations: list[Operation] = []
         self._pending: list[PendingLine] = []
         self._deposit_basket: list[BasketLine] = []
@@ -57,6 +60,17 @@ class TransactionsPageController(Controller, TransactionsPageListener):
         self._show_history()
         self._show_pending()
         self._show_baskets()
+        self._show_label_suggestions()
+
+    def _show_label_suggestions(self) -> None:
+        """Les libellés déjà saisis, pour l'autocomplétion. Facultatif : une mémoire inaccessible ne gêne pas la saisie."""
+        if self._labels is None:
+            return
+        try:
+            known = self._labels.suggestions()
+        except StorageError:
+            return
+        self._view.show_label_suggestions([LabelEntry(s.kind is Kind.DEPOSIT, s.label, s.amount) for s in known])
 
     def reset(self) -> None:
         self._deposit_basket.clear()

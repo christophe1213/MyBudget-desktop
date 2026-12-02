@@ -143,6 +143,14 @@ QUICK_KINDS = (QUICK_EXPENSE, QUICK_DEPOSIT)
 
 
 @dataclass(frozen=True)
+class LabelEntry:
+    """Un libellé déjà saisi et un de ses montants (autocomplétion des champs libellé et montant)."""
+    deposit: bool       # True : libellé d'un versement ; False : libellé d'une dépense
+    label: str
+    amount: int
+
+
+@dataclass(frozen=True)
 class QuickEntryForm:
     """Saisie rapide du récapitulatif : le budget par défaut est pris par l'application."""
     label: str

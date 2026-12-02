@@ -14,6 +14,7 @@ from abc import ABC, abstractmethod
 from typing import Optional, Sequence
 
 from .dto import (AuthForm, AuthMode, ChartData, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
+                  LabelEntry,
                   PageFilter, PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
 
 
@@ -314,6 +315,10 @@ class TransactionsPageView(ABC):
 
     @abstractmethod
     def get_pending_selection(self) -> list[str]: ...
+
+    @abstractmethod
+    def show_label_suggestions(self, entries: Sequence[LabelEntry]) -> None:
+        """Libellés et montants déjà saisis, les plus fréquents d'abord : la vue les propose à la saisie."""
 
     @abstractmethod
     def get_quick_form(self) -> QuickEntryForm: ...

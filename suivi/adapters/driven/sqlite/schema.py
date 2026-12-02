@@ -3,6 +3,8 @@
 V1 : comptes, portefeuilles, catégories, transactions, appareils de synchronisation.
 V2 : réglages de l'application (clé -> valeur), par exemple le portefeuille ouvert.
 V3 : journal de synchronisation (remplace le fichier journal_synchronisation.txt) : propre à la version desktop.
+V4 : mémoire des libellés et montants saisis (autocomplétion) : propre à la version desktop ; la table
+     `transaction` n'est pas touchée.
 
 Les valeurs par défaut `UUID` (identifiant aléatoire au format UUID v4) et `NOW` (date ISO 8601 UTC) sont des
 expressions SQLite : elles servent aux lignes insérées sans identifiant ni date.
@@ -96,7 +98,21 @@ CREATE TABLE sync_log (
 );
 """.format(NOW=NOW)
 
-MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3)
+SCHEMA_V4 = """
+CREATE TABLE label_suggestion (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind         TEXT NOT NULL CHECK (kind IN ('expense', 'deposit')),
+  label        TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(label)) > 0),
+  amount       INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+  use_count    INTEGER NOT NULL DEFAULT 1 CHECK (use_count >= 1),
+  created_at   TEXT NOT NULL DEFAULT ({NOW}),
+  last_used_at TEXT NOT NULL DEFAULT ({NOW}),
+  UNIQUE (kind, label, amount)     -- un libellé peut avoir plusieurs montants, mais chaque paire une seule fois
+);
+CREATE INDEX ix_label_suggestion_use ON label_suggestion (use_count DESC, last_used_at DESC);
+""".format(NOW=NOW)
+
+MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)
 
 
 def migrate(connection: sqlite3.Connection) -> None:

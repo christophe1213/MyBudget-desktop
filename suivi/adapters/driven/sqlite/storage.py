@@ -13,6 +13,7 @@ Le solde de départ d'une catégorie (`category.initial_balance`) est celui du l
 from __future__ import annotations
 
 import datetime as dt
+import os
 import sqlite3
 import uuid
 from collections import defaultdict
@@ -25,7 +26,7 @@ from ....domain.model.errors import DomainError
 from ....domain.model.ledger import Ledger
 from ....domain.model.transaction import Kind, Transaction
 from ....domain.model.wallet import WalletCatalog, WalletRef
-from .schema import NOW, migrate
+from .schema import MIGRATIONS, NOW, migrate
 
 _CODES = {Kind.DEPOSIT: "deposit", Kind.EXPENSE: "expense"}
 _KINDS = {code: kind for kind, code in _CODES.items()}
@@ -51,12 +52,29 @@ class SqliteDatabase:
         try:
             connection = sqlite3.connect(self._path, timeout=5)
             connection.execute("PRAGMA foreign_keys = ON")   # désactivé par défaut dans SQLite : à chaque connexion
+            self._backup_before_migration(connection)
             migrate(connection)
             return connection
         except sqlite3.Error as e:
             if connection is not None:
                 connection.close()
             raise self.error(e) from e
+
+    def _backup_before_migration(self, connection: sqlite3.Connection) -> None:
+        """Une base qui contient déjà des données est copiée avant d'être migrée : repere.db.bak-v3 = telle qu'elle
+        était au schéma 3. Une seule copie par version (jamais écrasée) ; une base neuve n'est pas copiée. Une migration
+        rend la base illisible pour une version plus ancienne de l'application : cette copie permet de revenir en arrière."""
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if not 0 < version < len(MIGRATIONS):
+            return
+        copy_path = f"{self._path}.bak-v{version}"
+        if os.path.exists(copy_path):
+            return
+        copy = sqlite3.connect(copy_path)
+        try:
+            connection.backup(copy)
+        finally:
+            copy.close()
 
     @staticmethod
     def error(e: sqlite3.Error) -> StorageError:
