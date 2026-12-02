@@ -7,7 +7,7 @@ import customtkinter as ctk
 
 from ..contract.dto import Row
 from ..contract.interfaces import ReportListener, ReportView
-from .widgets import Column, Table, button, call, card, entry, field, label, tinted
+from .widgets import Column, Table, button, call, card, date_entry, field, label, tinted
 
 
 class CtkReportView(ReportView):
@@ -23,7 +23,7 @@ class CtkReportView(ReportView):
         for caption, var in (("Du (JJ/MM/AAAA)", self._start), ("Au (inclus)", self._end)):
             column = field(row, caption)
             column.pack(side="left", padx=(0, 14))
-            entry(column, var, 130).pack(anchor="w")
+            date_entry(column, var, 150).pack(anchor="w")
         button(row, "Générer le rapport", lambda: call(self._get, "on_generate"), "primary", 160).pack(
             side="left", pady=(22, 0))
         button(row, "Exporter", lambda: call(self._get, "on_export"), "secondary", 110).pack(

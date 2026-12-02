@@ -9,6 +9,7 @@ import customtkinter as ctk
 from ..contract.dto import Row
 from ..view_support import call  # noqa: F401  (réexporté pour les vues)
 from . import theme as t
+from .date_picker import date_entry  # noqa: F401  (réexporté : le champ de date vit dans date_picker.py)
 
 _LABELS = {  # type : (taille, graisse, couleur)
     "body": (13, "normal", t.TEXT), "strong": (13, "bold", t.TEXT), "muted": (12, "normal", t.MUTED),
@@ -18,12 +19,12 @@ _LABELS = {  # type : (taille, graisse, couleur)
 
 
 def card(parent, fg: str = t.WHITE, border: bool = True) -> ctk.CTkFrame:
-    return ctk.CTkFrame(parent, fg_color=fg, corner_radius=12, border_width=1 if border else 0,
+    return ctk.CTkFrame(parent, fg_color=fg, corner_radius=t.RADIUS_LG, border_width=1 if border else 0,
                         border_color=t.BORDER)
 
 
 def tinted(parent, color: str = t.GREEN_LIGHT) -> ctk.CTkFrame:
-    return ctk.CTkFrame(parent, fg_color=color, corner_radius=10, border_width=0)
+    return ctk.CTkFrame(parent, fg_color=color, corner_radius=t.RADIUS_MD, border_width=0)
 
 
 def label(parent, text: str = "", kind: str = "body", color: Optional[str] = None, **options) -> ctk.CTkLabel:
@@ -40,31 +41,39 @@ def button(parent, text: str, command: Callable[[], None], kind: str = "primary"
                           border_color=t.GREEN),
         "danger": dict(fg_color=t.WHITE, hover_color=t.RED_LIGHT, text_color=t.RED, border_width=1,
                        border_color=t.RED),
+        "ghost": dict(fg_color="transparent", hover_color=t.GREEN_LIGHT, text_color=t.GREEN, border_width=0),
     }
-    options = dict(text=text, command=command, height=36, corner_radius=8, font=t.font(13, "bold"),
-                   **styles[kind])
+    options = dict(text=text, command=command, height=t.CONTROL_HEIGHT, corner_radius=t.RADIUS_SM,
+                   font=t.font(13, "bold"), **styles[kind])
     if width:
         options["width"] = width
     return ctk.CTkButton(parent, **options)
 
 
+def focus_ring(widget):
+    """Bordure verte tant que le champ a le focus : on voit où l'on tape. Retourne le champ."""
+    widget.bind("<FocusIn>", lambda _e: widget.configure(border_color=t.FOCUS_RING))
+    widget.bind("<FocusOut>", lambda _e: widget.configure(border_color=t.BORDER))
+    return widget
+
+
 def entry(parent, variable, width: int = 140) -> ctk.CTkEntry:
-    return ctk.CTkEntry(parent, textvariable=variable, width=width, height=36, corner_radius=8, border_width=1,
-                        border_color=t.BORDER, fg_color=t.WHITE, text_color=t.TEXT, font=t.font(13))
+    return focus_ring(ctk.CTkEntry(
+        parent, textvariable=variable, width=width, height=t.CONTROL_HEIGHT, corner_radius=t.RADIUS_SM,
+        border_width=1, border_color=t.BORDER, fg_color=t.WHITE, text_color=t.TEXT, font=t.font(13)))
 
 
-def date_entry(parent, variable, width: int = 140):
-    """Champ de date JJ/MM/AAAA avec calendrier déroulant (tkcalendar) : choisir un jour évite les fautes de frappe.
+_PILL_TONES = {   # ton : (fond, texte)
+    "neutral": (t.SURFACE, t.MUTED), "success": (t.GREEN_LIGHT, t.GREEN), "info": (t.BLUE_LIGHT, t.BLUE),
+    "warning": (t.AMBER_LIGHT, t.AMBER_DARK), "danger": (t.RED_LIGHT, t.RED),
+}
 
-    Une date invalide saisie à la main est remplacée par la dernière date valide quand le champ perd le focus.
-    Sans tkcalendar (ou sans ses données de langue), on retombe sur un champ de saisie simple : l'application
-    démarre quand même. Le champ lit et écrit la même variable que `entry`, le reste du code n'y voit rien."""
-    try:
-        from tkcalendar import DateEntry
-        return DateEntry(parent, textvariable=variable, date_pattern="dd/mm/yyyy", locale="fr_FR",
-                         firstweekday="monday", width=max(8, width // 9), state="normal")
-    except Exception:       # bibliothèque absente, sans tkinter, ou langue inconnue de babel
-        return entry(parent, variable, width)
+
+def pill(parent, text: str, tone: str = "neutral") -> ctk.CTkLabel:
+    """Pastille d'état (« En ligne », « 3 nouveaux »…) : petit texte sur fond teinté, coins très arrondis."""
+    background, foreground = _PILL_TONES[tone]
+    return ctk.CTkLabel(parent, text=text, font=t.font(11, "bold"), text_color=foreground, fg_color=background,
+                        corner_radius=11, height=22, padx=10)
 
 
 def combo(parent, variable, width: int = 170, command: Optional[Callable[[str], None]] = None,
@@ -113,7 +122,7 @@ class Table:
     """Tableau aux lignes alternées, dans un cadre arrondi, avec barre de défilement."""
 
     def __init__(self, parent, columns: Sequence[Column], height: Optional[int] = None):
-        frame = ctk.CTkFrame(parent, fg_color=t.WHITE, corner_radius=10, border_width=1, border_color=t.BORDER)
+        frame = ctk.CTkFrame(parent, fg_color=t.WHITE, corner_radius=t.RADIUS_MD, border_width=1, border_color=t.BORDER)
         frame.pack(fill="both", expand=True)
         options = {"height": height} if height else {}
         self.tree = ttk.Treeview(frame, columns=[c.id for c in columns], show="headings",

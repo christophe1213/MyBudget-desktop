@@ -7,7 +7,7 @@ import customtkinter as ctk
 
 from ..contract.dto import Row
 from ..contract.interfaces import BudgetListener, BudgetView
-from .widgets import Column, Table, button, call, card, combo, entry, field, label, tinted
+from .widgets import Column, Table, button, call, card, combo, date_entry, entry, field, label, tinted
 
 
 class CtkBudgetView(BudgetView):
@@ -29,7 +29,7 @@ class CtkBudgetView(BudgetView):
         for caption, var in (("Du (JJ/MM/AAAA)", self._start), ("Au (inclus)", self._end)):
             column = field(row, caption)
             column.pack(side="left", padx=(0, 14))
-            entry(column, var, 130).pack(anchor="w")
+            date_entry(column, var, 150).pack(anchor="w")
         button(row, "Calculer les suggestions", lambda: call(self._get, "on_calculate"), "primary", 200).pack(
             side="left", pady=(22, 0))
 

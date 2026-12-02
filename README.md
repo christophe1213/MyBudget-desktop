@@ -1,7 +1,7 @@
 # MyBudget — architecture hexagonale (ports & adaptateurs)
 
 ```
-pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel + tkcalendar
+pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel + qrcode + Pillow
 python main.py                       # écran de connexion, puis l'application (données dans repere.db, SQLite)
 python main.py --no-auth             # sans écran de connexion (développement)
 python main.py --classic             # interface tkinter classique (sans connexion)
@@ -69,7 +69,7 @@ uniquement par des **ports** (interfaces). Les **adaptateurs** branchent une tec
 | `suivi/application/ports/outbound.py` | **Ports sortants** : ce dont elle a besoin (`LedgerRepository`, `WalletRegistry`, `Clock`…) | domaine |
 | `suivi/application/use_cases/`, `session.py` | Cas d'usage : orchestrent le domaine à travers les ports | domaine, application |
 | `suivi/adapters/driven/` | Adaptateurs pilotés : `sqlite/` (stockage par défaut), `excel/` (ancien stockage, import / export), `migration.py`, système | domaine, application, `openpyxl` |
-| `suivi/adapters/driving/gui/` | Adaptateur pilotant : `contract/` (contrats des vues), `controllers/` (sans aucune bibliothèque graphique), `chart_painter.py` (graphique partagé), `ctk/` (**interface customtkinter**), `tk/` (interface tkinter classique) | domaine, application ; `customtkinter` et `tkcalendar` (calendrier des champs de date) dans `ctk/` seulement, `tkinter` dans `tk/` et `ctk/` |
+| `suivi/adapters/driving/gui/` | Adaptateur pilotant : `contract/` (contrats des vues), `controllers/` (sans aucune bibliothèque graphique), `chart_painter.py` (graphique partagé), `ctk/` (**interface customtkinter**), `tk/` (interface tkinter classique) | domaine, application ; `customtkinter` dans `ctk/` seulement (le champ de date, son calendrier et ses icônes y sont dessinés sans autre bibliothèque que Pillow), `tkinter` dans `tk/` et `ctk/` |
 | `suivi/bootstrap.py`, `main.py` | Racine de composition : seul endroit qui assemble les classes concrètes | tout |
 
 Une transaction suit ce chemin : **vue** → **contrôleur** → **port entrant** → **cas d'usage** → **domaine**,
@@ -93,6 +93,14 @@ une classe par vue + une `XxxUserInterface(UserInterface)`, puis le choix dans `
 **Charte de l'interface customtkinter** (tout est dans `gui/ctk/theme.py` : un seul fichier à modifier)
 vert Excel `#217346` (navigation, boutons, en-têtes de tableaux, barres du graphique), fond blanc, surfaces
 `#F6F9F7`, bleu (informations, moyenne), orange (avertissements, jours au-dessus du budget), rouge (suppression, erreurs).
+Le même fichier porte les échelles de design : espacements (`SPACE_*`), rayons des coins (`RADIUS_*`), hauteur des
+champs (`CONTROL_HEIGHT`) et couleur du focus. Composants communs dans `gui/ctk/widgets.py` : boutons (`primary`,
+`secondary`, `danger`, `ghost`), champs avec bordure verte au focus, pastilles d'état (`pill`).
+
+**Champ de date** (`gui/ctk/date_picker.py`, logique testée sans écran dans `gui/date_input.py`) : saisie masquée
+(les « / » s'insèrent seuls), date complétée à la sortie du champ (`1/9/2026` → `01/09/2026`), date invalide remplacée par la
+dernière date valide, calendrier déroulant (flèches de mois, « Aujourd'hui », « Effacer » si le champ peut rester vide).
+Il lit et écrit une `StringVar` JJ/MM/AAAA, comme avant : les contrôleurs ne changent pas.
 
 **Une nouvelle règle métier** → `domain/` (+ un test dans `tests/test_domain.py`).
 **Une nouvelle fonction** → un port entrant + son cas d'usage + un contrôleur/vue ; le domaine n'est touché

@@ -19,7 +19,7 @@ RULES = {
     "suivi.adapters.driven": (("suivi.domain", "suivi.application", "suivi.adapters.driven"),
                               ("openpyxl", "sqlmodel", "sqlalchemy", "pydantic")),
     "suivi.adapters.driving": (("suivi.domain", "suivi.application", "suivi.adapters.driving"),
-                               ("tkinter", "customtkinter", "tkcalendar", "PIL", "qrcode")),
+                               ("tkinter", "customtkinter", "PIL", "qrcode")),
 }
 
 
@@ -71,7 +71,7 @@ class ArchitectureTest(unittest.TestCase):
             top = target.split(".")[0]
             if top == "tkinter":
                 return not module.startswith(("suivi.adapters.driving.gui.tk", "suivi.adapters.driving.gui.ctk"))
-            if top in ("customtkinter", "tkcalendar"):      # calendrier des champs de date : interface ctk seulement
+            if top == "customtkinter":                      # interface ctk seulement
                 return not module.startswith("suivi.adapters.driving.gui.ctk")
             if top in ("sqlmodel", "sqlalchemy", "pydantic"):   # ORM : confiné à l'adaptateur des comptes
                 return not module.startswith("suivi.adapters.driven.sqlmodel_auth")
@@ -79,9 +79,10 @@ class ArchitectureTest(unittest.TestCase):
                 return not module.startswith("suivi.adapters.driven")
             if top == "qrcode":                 # génération du QR code : serveur de synchronisation seulement
                 return module != "suivi.adapters.driving.sync_server"
-            if top == "PIL":                    # affichage du QR code : vues de synchronisation seulement
+            if top == "PIL":                    # QR code (vues de synchronisation) et icônes dessinées (ctk/icons.py)
                 return not module.startswith(("suivi.adapters.driving.gui.tk.sync_view",
-                                              "suivi.adapters.driving.gui.ctk.sync_view"))
+                                              "suivi.adapters.driving.gui.ctk.sync_view",
+                                              "suivi.adapters.driving.gui.ctk.icons"))
             return top in ("pandas", "numpy")
         self.assertEqual(self.violations(forbidden), [])
 
@@ -107,7 +108,7 @@ class ArchitectureTest(unittest.TestCase):
         def forbidden(module, target):
             neutral = module.startswith(("suivi.adapters.driving.gui.contract", "suivi.adapters.driving.gui.controllers")) \
                 or module in ("suivi.adapters.driving.gui.chart_painter", "suivi.adapters.driving.gui.dashboard_painter",
-                              "suivi.adapters.driving.gui.formatting",
+                              "suivi.adapters.driving.gui.formatting", "suivi.adapters.driving.gui.date_input",
                               "suivi.adapters.driving.gui.parsing", "suivi.adapters.driving.gui.view_support")
             return neutral and (target.startswith(("tkinter", "customtkinter"))
                                 or target.startswith(("suivi.adapters.driving.gui.tk", "suivi.adapters.driving.gui.ctk")))

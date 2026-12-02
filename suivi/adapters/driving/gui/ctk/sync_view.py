@@ -10,7 +10,7 @@ from . import theme as t
 from ..contract.dto import Row
 from ..contract.interfaces import SyncListener, SyncView
 from ...sync_server import SyncEvent, SyncHTTPServer
-from .widgets import Column, Table, button, entry, label
+from .widgets import Column, Table, button, date_entry, label
 
 POLL_MS = 150   # fréquence à laquelle les événements du réseau sont repris dans le thread de l'interface
 
@@ -58,7 +58,7 @@ class CtkSyncView(SyncView):
         row = ctk.CTkFrame(exchange, fg_color="transparent")
         row.pack(anchor="w", padx=18)
         label(row, "Envoyer à partir du (JJ/MM/AAAA)").pack(side="left", padx=(0, 10))
-        entry(row, self._start_date, 130).pack(side="left")
+        date_entry(row, self._start_date, 150, allow_empty=True).pack(side="left")
         label(exchange, "Vide = tout l'historique. Les opérations antérieures à cette date sont résumées dans les "
                         "soldes de départ des catégories.", "muted", wraplength=800).pack(anchor="w", padx=18, pady=(4, 8))
         buttons = ctk.CTkFrame(exchange, fg_color="transparent")

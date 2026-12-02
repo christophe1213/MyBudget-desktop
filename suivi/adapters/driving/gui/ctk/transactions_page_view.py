@@ -114,7 +114,7 @@ def _inputs(parent, *specs) -> list:
         holder.grid(row=0, column=column, sticky="ew", padx=(0, 14) if column < len(specs) - 1 else 0)
         if choices is DATE:
             widget = date_entry(holder, variable, 10)
-            widget.pack(fill="x", ipady=5)        # même hauteur que les autres champs
+            widget.pack(fill="x")
         else:
             widget = combo(holder, variable, 10, values=choices) if choices is not None else entry(holder, variable, 10)
             widget.pack(fill="x")
@@ -270,8 +270,8 @@ class CtkTransactionsPageView(TransactionsPageView):
         filters.pack(fill="x", pady=(0, 10))
         for caption, build in (("Type", lambda p: combo(p, self._f_kind, 120, values=KIND_FILTERS)),
                                ("Budget", lambda p: self._keep("_f_budget_combo", combo(p, self._f_budget, 170))),
-                               ("Du", lambda p: entry(p, self._f_start, 100)),
-                               ("Au", lambda p: entry(p, self._f_end, 100)),
+                               ("Du", lambda p: date_entry(p, self._f_start, 130, allow_empty=True)),
+                               ("Au", lambda p: date_entry(p, self._f_end, 130, allow_empty=True)),
                                ("Recherche", lambda p: entry(p, self._f_text, 200))):
             holder = field(filters, caption)
             holder.pack(side="left", padx=(0, 12))
@@ -548,9 +548,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         add = self._act("on_add_quick")
         holder = field(first, "Date")
         holder.pack(side="left", padx=(0, 10))
-        date_widget = date_entry(holder, self._q_date, 130)
-        date_widget.pack(anchor="w", ipady=5)
-        date_widget.bind("<Return>", lambda _event: add())
+        date_entry(holder, self._q_date, 140, on_submit=add).pack(anchor="w")
         for caption, width, variable, attribute in (("Libellé", 210, self._q_label, "_q_label_entry"),
                                                     ("Montant (Ar)", 130, self._q_amount, "_q_amount_entry")):
             holder = field(first, caption)

@@ -54,7 +54,7 @@ jobs:
           if [ -f requirements.txt ]; then
             python -m pip install -r requirements.txt
           else
-            python -m pip install customtkinter openpyxl sqlmodel tkcalendar
+            python -m pip install customtkinter openpyxl sqlmodel
           fi
           # QR code et Pillow (synchronisation) : installés même si requirements.txt ne les liste pas encore
           python -m pip install "qrcode[pil]" Pillow
@@ -70,13 +70,10 @@ jobs:
         shell: bash
         run: |
           # --collect-all customtkinter : thèmes et ressources de la bibliothèque (sinon l'exe démarre sans style)
-          # --collect-all tkcalendar / --collect-data babel : calendrier des champs de date et ses données de langue (fr_FR)
           # --collect-submodules       : imports faits à la demande (interface choisie dans main.py, formats de QR code)
           # --hidden-import            : dialecte SQLite de SQLAlchemy, chargé par son nom au moment de la connexion
           pyinstaller --noconfirm --clean --onefile --windowed --name MyBudget \
             --collect-all customtkinter \
-            --collect-all tkcalendar \
-            --collect-data babel \
             --collect-submodules suivi \
             --collect-submodules qrcode \
             --collect-submodules sqlmodel \

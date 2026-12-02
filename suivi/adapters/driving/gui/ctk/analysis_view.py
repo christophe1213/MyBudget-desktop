@@ -9,7 +9,7 @@ from ..contract.dto import ChartData, Row
 from ..contract.interfaces import AnalysisListener, AnalysisView
 from . import theme as t
 from .chart import ChartCanvas
-from .widgets import Column, Table, button, call, card, combo, entry, field, label, tinted
+from .widgets import Column, Table, button, call, card, combo, date_entry, entry, field, label, tinted
 
 # (clé utilisée par le contrôleur, libellé affiché)
 SUGGESTIONS = [("serre", "Serré — la moyenne"),
@@ -36,7 +36,7 @@ class CtkAnalysisView(AnalysisView):
         for caption, var in (("Du (JJ/MM/AAAA)", self._start), ("Au (inclus)", self._end)):
             column = field(row, caption)
             column.pack(side="left", padx=(0, 14))
-            entry(column, var, 130).pack(anchor="w")
+            date_entry(column, var, 150).pack(anchor="w")
         button(row, "Analyser", lambda: call(self._get, "on_analyze"), "primary", 120).pack(
             side="left", pady=(22, 0))
 

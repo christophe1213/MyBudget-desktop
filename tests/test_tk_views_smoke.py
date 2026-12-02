@@ -42,8 +42,7 @@ def fake_gui_modules():
     canvas.bbox.return_value = (0, 0, 60, 10)
     tk.Canvas = MagicMock(return_value=canvas)
     return {"tkinter": tk, "tkinter.ttk": MagicMock(), "tkinter.messagebox": MagicMock(),
-            "tkinter.filedialog": MagicMock(), "tkinter.simpledialog": MagicMock(), "customtkinter": ctk,
-            "tkcalendar": None}          # None : l'import échoue, date_entry retombe sur un champ simple
+            "tkinter.filedialog": MagicMock(), "tkinter.simpledialog": MagicMock(), "customtkinter": ctk}
 
 
 INTERFACES = {"tk": ("suivi.adapters.driving.gui.tk.user_interface", "TkUserInterface"),

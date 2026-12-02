@@ -24,9 +24,7 @@ class CtkBalanceView(BalanceView):
         for caption, variable in (("Du", self._start), ("Au", self._end)):
             column = field(row, caption)
             column.pack(side="left", padx=(0, 16))
-            widget = date_entry(column, variable, 150)
-            widget.pack(anchor="w", ipady=5)
-            self._notify_on_change(widget)
+            date_entry(column, variable, 150, on_change=lambda: call(self._get, "on_filter_changed")).pack(anchor="w")
         button(row, "Tout afficher", lambda: call(self._get, "on_filter_reset"), "secondary", 140).pack(
             side="left", pady=(22, 0))
 
@@ -40,14 +38,6 @@ class CtkBalanceView(BalanceView):
 
     def _get(self):
         return self._listener
-
-    def _notify_on_change(self, widget) -> None:
-        """Choix dans le calendrier, Entrée ou sortie du champ. Le léger délai laisse le calendrier valider (ou
-        corriger) la date saisie à la main avant que le contrôleur la lise."""
-        def changed(_event=None) -> None:
-            widget.after(80, lambda: call(self._get, "on_filter_changed"))
-        for sequence in ("<<DateEntrySelected>>", "<Return>", "<FocusOut>"):
-            widget.bind(sequence, changed)
 
     def set_listener(self, listener: BalanceListener) -> None:
         self._listener = listener

@@ -9,7 +9,7 @@ from ..contract.dto import FlowChartData, PieData
 from ..contract.interfaces import DashboardListener, DashboardView
 from ..dashboard_painter import FlowPainter, PiePainter
 from .chart import DASHBOARD_PALETTE, PainterCanvas
-from .widgets import button, call, card, entry, label
+from .widgets import button, call, card, date_entry, label
 
 
 class CtkDashboardView(DashboardView):
@@ -56,10 +56,8 @@ class CtkDashboardView(DashboardView):
         self._flow_note.pack(anchor="w", padx=20, pady=(4, 18))
 
     def _entry(self, parent, variable) -> None:
-        field = entry(parent, variable, 112)
-        field.configure(height=32)
-        field.bind("<Return>", lambda _e: call(self._get, "on_apply_filter"))
-        field.pack(side="left")
+        date_entry(parent, variable, 140, height=32, on_submit=lambda: call(self._get, "on_apply_filter")).pack(
+            side="left")
 
     def _get(self):
         return self._listener
