@@ -1,4 +1,4 @@
-# Suivi des transactions — architecture hexagonale (ports & adaptateurs)
+# MyBudget — architecture hexagonale (ports & adaptateurs)
 
 ```
 pip install -r requirements.txt      # openpyxl + customtkinter + sqlmodel + tkcalendar
@@ -8,8 +8,12 @@ python main.py --classic             # interface tkinter classique (sans connexi
 python main.py --excel               # ancien stockage : classeurs Excel + portefeuilles.txt + journal .txt ; combinable
 python -m unittest discover -s tests -t .
 python migrate_excel_to_sqlite.py    # copie les anciens fichiers (Excel, .txt) vers repere.db ; sans rien supprimer
-pyinstaller --onefile --windowed --name SuiviTransactions main.py
+pyinstaller --onefile --windowed --name MyBudget main.py
 ```
+> **Nom** : l'application s'appelle MyBudget (anciennement « Repère »). Pour ne rien casser, les fichiers de données gardent
+> leurs noms (`repere.db`, `comptes.db`, `session.json`) et le format d'échange avec l'application mobile s'appelle
+> toujours « repere ».
+
 Vos anciens fichiers (`transactions*.xlsx`, `portefeuilles.txt`, `journal_synchronisation.txt`) sont copiés dans
 `repere.db` au premier démarrage (si la base n'existe pas encore) ; ils restent en place, intacts.
 

@@ -140,12 +140,12 @@ class TkViewsSmokeTest(unittest.TestCase):
 
     def build_ctk(self, folder, with_auth, interface="ctk"):
         module_name, class_name = INTERFACES[interface]
-        ui = getattr(importlib.import_module(module_name), class_name)("Repère")
+        ui = getattr(importlib.import_module(module_name), class_name)("MyBudget")
         dialogs = MagicMock(spec=Dialogs)
         dialogs.confirm.return_value = True
         ui.dialogs = dialogs
         auth_ports = sqlmodel_auth_ports(folder) if with_auth else None
-        return ui, dialogs, build_application(ui, excel_ports(folder), folder, "Repère", auth_ports)
+        return ui, dialogs, build_application(ui, excel_ports(folder), folder, "MyBudget", auth_ports)
 
     def test_authentification_de_bout_en_bout_avec_le_vrai_sqlmodel(self):
         import os

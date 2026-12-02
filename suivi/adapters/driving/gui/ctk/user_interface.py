@@ -68,7 +68,7 @@ class CtkScreens(Screens):
 
 
 class CtkUserInterface(UserInterface):
-    def __init__(self, title: str = "Suivi des transactions"):
+    def __init__(self, title: str = "MyBudget"):
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk(fg_color=t.WHITE)
@@ -100,7 +100,7 @@ class CtkUserInterface(UserInterface):
         content.grid_columnconfigure(0, weight=1)
         content.grid_rowconfigure(0, weight=1)
 
-        ctk.CTkLabel(sidebar, text="Repère", font=t.font(30, "bold"), text_color=t.WHITE, anchor="w").pack(
+        ctk.CTkLabel(sidebar, text="MyBudget", font=t.font(30, "bold"), text_color=t.WHITE, anchor="w").pack(
             anchor="w", padx=26, pady=(30, 0))
         ctk.CTkLabel(sidebar, text="suivi de vos comptes", font=t.font(13), text_color=t.SIDEBAR_MUTED,
                      anchor="w").pack(anchor="w", padx=26, pady=(0, 26))

@@ -21,7 +21,7 @@ from suivi.adapters.driven.migration import database_exists, has_legacy_data, mi
 from suivi.adapters.driven.wiring import excel_ports, sqlite_journal, sqlite_ports
 from suivi.bootstrap import build_application
 
-APP_TITLE = "Repère"
+APP_TITLE = "MyBudget"
 
 
 def data_dir() -> str:

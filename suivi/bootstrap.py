@@ -91,7 +91,7 @@ class Application:
 
 
 def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
-                      app_title: str = "Suivi des transactions",
+                      app_title: str = "MyBudget",
                       auth_ports: AuthPorts | None = None,
                       sync_journal: SyncJournal | None = None) -> Application:
     events = EventEmitter()

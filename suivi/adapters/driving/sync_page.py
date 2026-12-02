@@ -9,13 +9,13 @@ PAGE = r"""<!doctype html>
 <html lang="fr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Repère synchronisation</title>
+<title>MyBudget synchronisation</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; }
   button { padding: .6rem 1rem; margin: .25rem 0; }
   pre { background: #f3f6f4; padding: .6rem; white-space: pre-wrap; }
 </style>
-<h1>Repère synchronisation</h1>
+<h1>MyBudget synchronisation</h1>
 <p id="state">Non connecté.</p>
 <p><button id="pull" disabled>Récupérer les données du PC</button></p>
 <p><label>Données à envoyer au PC (fichier .json)<br><input type="file" id="file" accept=".json,application/json"></label></p>

@@ -1,7 +1,7 @@
 """JSON « repere » -> classeurs Excel : écrit chaque portefeuille reçu dans son propre fichier .xlsx.
 
 Les classeurs sont écrits par le MÊME adaptateur que l'application (`ExcelLedgerRepository`) : ils s'ouvrent
-ensuite tels quels dans Repère. Le nom du fichier suit la convention de l'application
+ensuite tels quels dans MyBudget. Le nom du fichier suit la convention de l'application
 (`transactions_<portefeuille>.xlsx`) et un fichier existant n'est JAMAIS écrasé : le nouveau reçoit un
 suffixe (`_2`, `_3`...).
 """

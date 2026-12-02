@@ -36,7 +36,7 @@ class TkNavigator(Navigator):
 
 
 class TkUserInterface(UserInterface):
-    def __init__(self, title: str = "Suivi des transactions"):
+    def __init__(self, title: str = "MyBudget"):
         self.root = tk.Tk()
         self.root.title(title)
         self.root.geometry("1020x700")

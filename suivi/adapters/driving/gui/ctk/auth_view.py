@@ -68,7 +68,7 @@ class CtkAuthView(AuthView):
     def _build_presentation(self, parent) -> None:
         left = ctk.CTkFrame(parent, fg_color=LEFT_PANEL, corner_radius=0)
         left.grid(row=0, column=0, sticky="nsew")
-        _text(left, "▥   Repère", 22, "normal", t.GREEN).pack(anchor="w", padx=48, pady=(40, 0))
+        _text(left, "▥   MyBudget", 22, "normal", t.GREEN).pack(anchor="w", padx=48, pady=(40, 0))
         _text(left, "Un outil simple. Des calculs transparents. Vous gardez la main.", 12, "normal",
               t.GREEN).pack(side="bottom", anchor="w", padx=48, pady=(0, 36))
         middle = ctk.CTkFrame(left, fg_color="transparent")

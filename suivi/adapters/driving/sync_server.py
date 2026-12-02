@@ -1,4 +1,4 @@
-"""Serveur HTTP local préparé pour la synchronisation de Repère.
+"""Serveur HTTP local préparé pour la synchronisation de MyBudget.
 
 C'est un adaptateur PILOTANT : un appareil distant commande l'application à travers lui (c'est pourquoi il
 vit dans `adapters/driving/` et non dans `adapters/driven/`).

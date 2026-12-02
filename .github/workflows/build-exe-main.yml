@@ -1,6 +1,6 @@
 # À placer dans : .github/workflows/build-exe.yml
 #
-# Compile Repère en un seul fichier Repere.exe (Windows) avec PyInstaller.
+# Compile MyBudget en un seul fichier MyBudget.exe (Windows) avec PyInstaller.
 # Se déclenche UNIQUEMENT sur la branche main :
 #   - automatiquement à chaque push sur main (y compris la fusion d'une pull request)
 #   - à la main : onglet « Actions » > « Build Windows exe » > « Run workflow » (ignoré si une autre branche est choisie)
@@ -73,7 +73,7 @@ jobs:
           # --collect-all tkcalendar / --collect-data babel : calendrier des champs de date et ses données de langue (fr_FR)
           # --collect-submodules       : imports faits à la demande (interface choisie dans main.py, formats de QR code)
           # --hidden-import            : dialecte SQLite de SQLAlchemy, chargé par son nom au moment de la connexion
-          pyinstaller --noconfirm --clean --onefile --windowed --name Repere \
+          pyinstaller --noconfirm --clean --onefile --windowed --name MyBudget \
             --collect-all customtkinter \
             --collect-all tkcalendar \
             --collect-data babel \
@@ -86,21 +86,21 @@ jobs:
       - name: Vérifier le résultat
         shell: bash
         run: |
-          test -f dist/Repere.exe
-          ls -l dist/Repere.exe
-          cd dist && sha256sum Repere.exe | tee Repere.exe.sha256
+          test -f dist/MyBudget.exe
+          ls -l dist/MyBudget.exe
+          cd dist && sha256sum MyBudget.exe | tee MyBudget.exe.sha256
 
       - name: Afficher les modules introuvables (aide au diagnostic)
         if: ${{ always() }}
         shell: bash
-        run: cat build/Repere/warn-Repere.txt || true
+        run: cat build/MyBudget/warn-MyBudget.txt || true
 
       - name: Conserver le .exe (artefact du workflow)
         uses: actions/upload-artifact@v7
         with:
-          name: Repere-windows
+          name: MyBudget-windows
           path: |
-            dist/Repere.exe
-            dist/Repere.exe.sha256
+            dist/MyBudget.exe
+            dist/MyBudget.exe.sha256
           if-no-files-found: error
           retention-days: 30
