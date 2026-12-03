@@ -61,6 +61,8 @@ class CtkCategoryDetailView(CategoryDetailView):
         self._listener: Optional[CategoryDetailListener] = None
         self._category = ctk.StringVar()
         self._date = ctk.StringVar()
+        self._start = ctk.StringVar()
+        self._end = ctk.StringVar()
 
         filters = card(parent)
         filters.pack(fill="x", pady=(0, 14))
@@ -68,12 +70,19 @@ class CtkCategoryDetailView(CategoryDetailView):
         row.pack(fill="x", padx=20, pady=16)
         column = field(row, "Catégorie")
         column.pack(side="left", padx=(0, 16))
-        self._category_combo = combo(column, self._category, 200, lambda _c: call(self._get, "on_filter_changed"))
+        self._category_combo = combo(column, self._category, 190, lambda _c: call(self._get, "on_filter_changed"))
         self._category_combo.pack(anchor="w")
-        column = field(row, "Date")
-        column.pack(side="left")
-        self._date_combo = combo(column, self._date, 160, lambda _c: call(self._get, "on_filter_changed"))
+        column = field(row, "Jour précis")
+        column.pack(side="left", padx=(0, 16))
+        self._date_combo = combo(column, self._date, 140, lambda _c: call(self._get, "on_filter_changed"))
         self._date_combo.pack(anchor="w")
+        for caption, variable in (("Du", self._start), ("Au", self._end)):
+            column = field(row, caption)
+            column.pack(side="left", padx=(0, 16))
+            date_entry(column, variable, 140, allow_empty=True,
+                       on_change=lambda: call(self._get, "on_filter_changed")).pack(anchor="w")
+        button(row, "Tout afficher", lambda: call(self._get, "on_filter_reset"), "secondary", 130).pack(
+            side="left", pady=(22, 0))
 
         self._table = Table(parent, [Column("date", "Date", 120), Column("category", "Catégorie", 160),
                                      Column("deposits", "Dépôts", 130, "e"), Column("expenses", "Dépenses", 130, "e"),
@@ -100,6 +109,13 @@ class CtkCategoryDetailView(CategoryDetailView):
     def set_filters(self, category: str, date: str) -> None:
         self._category.set(category)
         self._date.set(date)
+
+    def get_period(self) -> tuple[str, str]:
+        return self._start.get(), self._end.get()
+
+    def set_period(self, start: str, end: str) -> None:
+        self._start.set(start)
+        self._end.set(end)
 
     def show_rows(self, rows: Sequence[Row]) -> None:
         self._table.show(rows)

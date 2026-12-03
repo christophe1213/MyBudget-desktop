@@ -156,6 +156,7 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._t_receiver = var()
         self._t_fees = var(value=NO_FEE)
         self._q_label, self._q_amount, self._q_kind = var(), var(), var(value=QUICK_EXPENSE)
+        self._q_budget = var()
         self._q_date = var(value=today)
         self._real = var()
         for variable in (self._f_kind, self._f_budget, self._f_start, self._f_end, self._f_text):
@@ -253,6 +254,9 @@ class CtkTransactionsPageView(TransactionsPageView):
         self._set_choices(self._e_budget_combo, self._e_budget, names)
         self._set_choices(self._d_budget_combo, self._d_budget, names)
         self._set_choices(self._t_source_combo, self._t_source, names)
+
+    def set_quick_budgets(self, names: Sequence[str], default: str) -> None:
+        self._set_choices(self._q_budget_combo, self._q_budget, names, default)
 
     def set_filter_budgets(self, names: Sequence[str]) -> None:
         self._set_choices(self._f_budget_combo, self._f_budget, names, ALL)
@@ -554,13 +558,15 @@ class CtkTransactionsPageView(TransactionsPageView):
             fill="x", padx=16, pady=(6, 16))
 
     def _build_quick_entry(self, parent) -> None:
-        """Saisie rapide : date, libellé, montant, dépense ou versement. Entrée valide ; le libellé et le montant se
-        vident pour enchaîner, la date reste (on saisit souvent plusieurs opérations du même jour)."""
+        """Saisie rapide : date, libellé, montant, dépense ou versement, budget. Entrée valide ; le libellé et le
+        montant se vident pour enchaîner, la date et le budget restent (on saisit souvent plusieurs opérations du même
+        jour, dans le même budget)."""
         box = card(parent)
         box.pack(fill="x", pady=(0, 14))
         label(box, "Saisie rapide", "heading").pack(anchor="w", padx=16, pady=(12, 0))
-        label(box, "Le budget par défaut est utilisé. Autre budget : « Ajouter une transaction oubliée ».",
-              "muted", wraplength=520).pack(anchor="w", padx=16, pady=(0, 8))
+        label(box, "Un versement va en entier au budget choisi. Pour le répartir sur plusieurs budgets : "
+                   "«\u00a0Ajouter une transaction oubliée\u00a0».", "muted", wraplength=520).pack(
+            anchor="w", padx=16, pady=(0, 8))
         first = ctk.CTkFrame(box, fg_color="transparent")
         first.pack(fill="x", padx=16, pady=(0, 8))
         second = ctk.CTkFrame(box, fg_color="transparent")
@@ -583,6 +589,10 @@ class CtkTransactionsPageView(TransactionsPageView):
         holder = field(second, "Type")
         holder.pack(side="left", padx=(0, 10))
         segmented(holder, self._q_kind, QUICK_KINDS, 190).pack(anchor="w")
+        holder = field(second, "Budget")
+        holder.pack(side="left", padx=(0, 10))
+        self._q_budget_combo = combo(holder, self._q_budget, 200)
+        self._q_budget_combo.pack(anchor="w")
         button(second, "+ Ajouter", add, "primary", 110).pack(side="left", pady=(22, 0))
 
     # ---- autocomplétion des libellés et des montants -------------------------------------------------------------
@@ -604,7 +614,8 @@ class CtkTransactionsPageView(TransactionsPageView):
         return _Suggest(lambda typed: amount_choices(self._label_entries, label_variable.get(), typed, is_deposit()))
 
     def get_quick_form(self) -> QuickEntryForm:
-        return QuickEntryForm(self._q_label.get(), self._q_amount.get(), self._q_kind.get(), self._q_date.get())
+        return QuickEntryForm(self._q_label.get(), self._q_amount.get(), self._q_kind.get(), self._q_date.get(),
+                              self._q_budget.get())
 
     def clear_quick_form(self) -> None:
         self._q_label.set("")

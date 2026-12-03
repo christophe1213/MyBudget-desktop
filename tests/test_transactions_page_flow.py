@@ -465,6 +465,46 @@ class PageFlowTest(unittest.TestCase):
         self.view.show_screen.assert_called_with("list")
         self.assertEqual(len(self._page_use_case().pending()), 1)
 
+    # ---- saisie rapide : choix du budget -------------------------------------------------------------------------
+    def quick_in(self, budget, label="taxi", amount="1 200", kind=QUICK_EXPENSE, date="03/11/2026"):
+        self.view.get_quick_form.return_value = QuickEntryForm(label, amount, kind, date, budget)
+        self.page.on_add_quick()
+
+    def test_saisie_rapide_propose_les_budgets_avec_le_defaut_en_premier(self):
+        names, default = self.view.set_quick_budgets.call_args[0]
+        self.assertEqual(default, DEFAULT_BUDGET)
+        self.assertEqual(names[0], DEFAULT_BUDGET)
+        self.assertEqual(sorted(names), sorted(set(names)))               # chaque budget une seule fois
+        self.assertIn("Transport", names)
+
+    def test_saisie_rapide_depense_dans_le_budget_choisi(self):
+        self.quick_in("Transport")
+        self.assertEqual(self.pending_rows(), [(dt.date(2026, 11, 3), "Transport", Kind.EXPENSE, "taxi", 1200)])
+        self.view.clear_quick_form.assert_called_once()
+
+    def test_saisie_rapide_versement_entier_dans_le_budget_choisi(self):
+        self.quick_in("Transport", "prime", "9 000", QUICK_DEPOSIT)
+        self.assertEqual(self.pending_rows(), [(dt.date(2026, 11, 3), "Transport", Kind.DEPOSIT, "prime", 9000)])
+        self.page.on_validate()
+        self.assertEqual(total(self.stored()), 61500 + 9000)
+
+    def test_saisie_rapide_sans_budget_ou_budget_par_defaut(self):
+        self.quick_in("", "a", "100")
+        self.quick_in(DEFAULT_BUDGET, "b", "200")
+        self.quick_in("", "c", "300", QUICK_DEPOSIT)
+        self.quick_in(DEFAULT_BUDGET, "d", "400", QUICK_DEPOSIT)
+        self.assertEqual([c for _d, c, _k, _l, _a in self.pending_rows()], [DEFAULT_BUDGET] * 4)
+
+    def test_saisie_rapide_budget_inconnu_est_refuse_sans_vider_le_formulaire(self):
+        for kind in (QUICK_EXPENSE, QUICK_DEPOSIT):
+            self.quick_in("Budget fantôme", kind=kind)
+        self.assertEqual(self.dialogs_warning_count(), 2)
+        self.assertEqual(self.pending_rows(), [])
+        self.view.clear_quick_form.assert_not_called()
+
+    def dialogs_warning_count(self):
+        return self.ui.dialogs.warning.call_count
+
     # ---- mémoire des libellés et montants (autocomplétion) ---------------------------------------------------
     def remembered(self):
         return [(s.kind, s.label, s.amount, s.uses) for s in self.ports.labels.all(50)]
@@ -648,6 +688,26 @@ class PageWithRealViewTest(unittest.TestCase):
             self.assertEqual([c.value for c in amounts.provider("25")], ["2 500"])
             labels.on_pick(next(c for c in labels.provider("") if c.amount == 2500))    # choix de « Café 2 500 Ar »
             self.assertEqual(page._e_amount.get(), "2 500")
+        forget_gui_modules()
+
+
+    def test_le_budget_de_la_saisie_rapide_est_conserve(self):
+        folder = tempfile.mkdtemp()
+        module_name, class_name = INTERFACES["ctk"]
+        with patch.dict(sys.modules, fake_gui_modules()):
+            forget_gui_modules()
+            ui = getattr(importlib.import_module(module_name), class_name)("Test")
+            ui.dialogs = MagicMock(spec=Dialogs)
+            build_application(ui, sqlite_ports(folder), folder, "Test").start()
+            page = ui.transactions_page
+            self.assertEqual(page.get_quick_form().budget, DEFAULT_BUDGET)           # au départ : le budget par défaut
+            page._q_budget.set("Transport")
+            page.set_quick_budgets([DEFAULT_BUDGET, "Transport", "Loyer"], DEFAULT_BUDGET)
+            self.assertEqual(page.get_quick_form().budget, "Transport")               # le choix survit à un rafraîchissement
+            page.clear_quick_form()
+            self.assertEqual(page.get_quick_form().budget, "Transport")               # et à la saisie suivante
+            page.set_quick_budgets([DEFAULT_BUDGET, "Loyer"], DEFAULT_BUDGET)         # le budget a disparu
+            self.assertEqual(page.get_quick_form().budget, DEFAULT_BUDGET)
         forget_gui_modules()
 
 

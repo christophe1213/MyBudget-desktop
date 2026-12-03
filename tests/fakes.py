@@ -145,6 +145,7 @@ def make_ui() -> SimpleNamespace:
     ui.dialogs.confirm.return_value = True
     ui.dialogs.ask_covers.side_effect = lambda title, heading, items: [item.selected for item in items]  # accepte
     ui.category_details.get_filters.return_value = ("Toutes", "Toutes")
+    ui.category_details.get_period.return_value = ("", "")
     ui.dashboard.get_period.return_value = ("", "")
     ui.transactions.get_category.return_value = ""
     ui.transactions.get_date_text.return_value = "01/09/2026"

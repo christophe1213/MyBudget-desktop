@@ -317,6 +317,11 @@ class TransactionsPageView(ABC):
     def get_pending_selection(self) -> list[str]: ...
 
     @abstractmethod
+    def set_quick_budgets(self, names: Sequence[str], default: str) -> None:
+        """Budgets proposés par la saisie rapide (le budget par défaut en premier). Le budget déjà choisi est conservé
+        s'il existe encore ; sinon on revient au budget par défaut."""
+
+    @abstractmethod
     def show_label_suggestions(self, entries: Sequence[LabelEntry]) -> None:
         """Libellés et montants déjà saisis, les plus fréquents d'abord : la vue les propose à la saisie."""
 
@@ -371,6 +376,10 @@ class CategoryDetailListener(ABC):
     @abstractmethod
     def on_filter_changed(self) -> None: ...
 
+    @abstractmethod
+    def on_filter_reset(self) -> None:
+        """Tout afficher : plus de filtre de catégorie, de date ni de période."""
+
 
 class CategoryDetailView(ABC):
     @abstractmethod
@@ -384,6 +393,13 @@ class CategoryDetailView(ABC):
 
     @abstractmethod
     def set_filters(self, category: str, date: str) -> None: ...
+
+    @abstractmethod
+    def get_period(self) -> tuple[str, str]:
+        """Les dates « Du » et « Au » saisies (JJ/MM/AAAA) ; un champ vide = pas de limite de ce côté."""
+
+    @abstractmethod
+    def set_period(self, start: str, end: str) -> None: ...
 
     @abstractmethod
     def show_rows(self, rows: Sequence[Row]) -> None: ...

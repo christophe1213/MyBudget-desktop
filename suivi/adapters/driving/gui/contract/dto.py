@@ -164,11 +164,12 @@ class LabelEntry:
 
 @dataclass(frozen=True)
 class QuickEntryForm:
-    """Saisie rapide du récapitulatif : le budget par défaut est pris par l'application."""
+    """Saisie rapide du récapitulatif : une dépense ou un versement entier, à une date et dans un budget."""
     label: str
     amount: str
     kind: str           # QUICK_EXPENSE ou QUICK_DEPOSIT
     date: str = ""      # JJ/MM/AAAA ; vide = date du jour
+    budget: str = ""    # catégorie de budget ; vide = budget par défaut
 
 
 @dataclass(frozen=True)

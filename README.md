@@ -40,6 +40,12 @@ les ajustements de solde (libellés automatiques) ne sont pas mémorisés, et un
 compte pour son montant total. Un clic dans le champ ouvre la liste, la frappe la filtre (sans tenir compte des accents) ;
 choisir un libellé remplit aussi le montant. En mode `--excel`, la mémoire ne dure que le temps de la session.
 
+**Saisie rapide** (récapitulatif) : date, libellé, montant, type (dépense ou versement) et **budget**. Un versement va en
+entier au budget choisi (pour le répartir sur plusieurs budgets : « Ajouter une transaction oubliée ») ; la date et le budget
+restent après chaque ajout pour enchaîner les saisies. **Détail par catégorie** : filtres catégorie, jour précis et période
+**Du / Au** (bornes incluses, champ vide = pas de limite), cumulables ; « Tout afficher » remet tout à zéro. Le solde cumulé
+d'une ligne est celui de la catégorie sur tout son historique : filtrer ne change que les lignes affichées.
+
 **Appareils de synchronisation** : chaque appareil se présente à la connexion (message `hello` : identifiant stable + nom) ;
 le PC retient son nom, sa dernière adresse IP et la date de sa dernière synchronisation réussie (envoi confirmé par l'appareil,
 réception fusionnée). À la connexion suivante, le champ « Synchroniser à partir du » est rempli tout seul avec cette date
@@ -230,6 +236,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_migration.py` | Migration Excel + .txt → SQLite uniquement par les ports (catégories manquantes, relance sans doublon, journal) |
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
 | `test_label_suggestions.py` | Autocomplétion : filtrage (accents, casse), règle d'enregistrement, même contrat pour la mémoire de libellés en RAM et SQLite, migration V3 → V4 et sauvegarde de la base |
+| `test_category_detail_filter.py` | Détail par catégorie : filtres catégorie / jour précis / période Du–Au cumulables, bornes incluses, période refusée, « Tout afficher » |
 | `test_devices.py` | Appareils de synchronisation : règles du cas d'usage (nom, date proposée), même contrat pour la RAM et SQLite, protocole (`hello`, `request` avec date), migration V4 → V5 |
 | `test_date_input.py` | Champ de date : masque de saisie, grille du calendrier, validation (sans écran) |
 | `test_budget_transfer.py` | Onglet Budget : transfert depuis un autre portefeuille, budget source modifiable, refus, restauration, SQLite |

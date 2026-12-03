@@ -53,6 +53,7 @@ class TransactionsPageController(Controller, TransactionsPageListener):
         self._view.show_summary(summary.wallet, format_ar(summary.balance), f"Entrées ({month})",
                                 signed_ar(summary.entries), f"Sorties ({month})", signed_ar(-summary.exits))
         self._view.set_budgets(categories)
+        self._view.set_quick_budgets([default] + [c for c in categories if c != default], default)
         self._view.set_filter_budgets([ALL] + categories)
         self._view.set_destinations(self._page.destinations())
         self._view.set_fee_budgets([default] + [c for c in categories if c != default], default)
@@ -317,17 +318,21 @@ class TransactionsPageController(Controller, TransactionsPageListener):
 
     # ---- récapitulatif -----------------------------------------------------------------------------------------
     def on_add_quick(self) -> None:
-        """Saisie rapide : une dépense (budget par défaut) ou un versement (tout au budget par défaut), à la date
-        choisie (date du jour si vide). On reste sur le récapitulatif pour enchaîner les saisies ; les cas détaillés
-        (autre budget, panier de budgets) passent par les formulaires."""
+        """Saisie rapide : une dépense, ou un versement entier, dans le budget choisi (le budget par défaut si rien
+        n'est choisi) à la date choisie (date du jour si vide). On reste sur le récapitulatif pour enchaîner les
+        saisies ; répartir un versement sur plusieurs budgets passe par les formulaires détaillés."""
         with self.guard("Saisie invalide"):
             form = self._view.get_quick_form()
             amount = parse_amount(form.amount)
             day = parse_date(form.date) if form.date.strip() else dt.date.today()
+            default = self._page.default_budget()
+            budget = form.budget.strip() or default
             if form.kind == QUICK_DEPOSIT:
-                self._page.add_deposit(day, form.label, amount, [])
+                # tout le versement va au budget choisi ; sans choix particulier, le reste va de lui-même au défaut
+                lines = [] if budget == default else [self._page.basket_line(budget, 1, amount)]
+                self._page.add_deposit(day, form.label, amount, lines)
             else:
-                self._page.add_expense(day, self._page.default_budget(), form.label, amount)
+                self._page.add_expense(day, budget, form.label, amount)
             self._view.clear_quick_form()
             self._show_pending()
             self._show_baskets()

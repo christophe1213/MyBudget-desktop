@@ -323,8 +323,9 @@ class SyncFlowTest(unittest.TestCase):
 
     def hello(self, key=None, name="Tablette de Thierry", client=None):
         client = client or self.client
+        before = self.journal().count("Appareil identifié")             # d'autres appareils ont pu se présenter avant
         client.send_text(json.dumps({"type": "hello", "deviceId": key or self.KEY, "name": name}))
-        self.pump_until(lambda: self.journal().count("Appareil identifié") >= 1 or "ERREUR" in self.journal())
+        self.pump_until(lambda: self.journal().count("Appareil identifié") > before or "ERREUR" in self.journal())
 
     def registered(self, key=None):
         return self.ports.devices.find(key or self.KEY)
