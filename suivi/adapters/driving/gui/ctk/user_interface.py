@@ -16,6 +16,7 @@ from .categories_view import CtkCategoryManagerView
 from .dialogs import CtkDialogs
 from .header_view import CtkHeaderView
 from .report_view import CtkReportView
+from .assistant_view import CtkAssistantView
 from .sync_view import CtkSyncView
 from .transactions_page_view import CtkTransactionsPageView
 from .wallets_view import CtkWalletsView
@@ -32,6 +33,7 @@ _PAGES = {
     Tab.ANALYSIS: ("Analyse budget", "Trouvez le bon budget journalier d'une catégorie"),
     Tab.WALLETS: ("Portefeuilles", "Un portefeuille = un livre de comptes (banque, caisse…)"),
     Tab.SYNC: ("Synchronisation", "Configuration du partage entre appareils"),
+    Tab.ASSISTANT: ("Assistant", "Posez vos questions sur votre budget"),
 }
 
 
@@ -138,6 +140,7 @@ class CtkUserInterface(UserInterface):
         self.analysis = CtkAnalysisView(bodies[Tab.ANALYSIS])
         self.wallets = CtkWalletsView(bodies[Tab.WALLETS])
         self.sync = CtkSyncView(bodies[Tab.SYNC])
+        self.assistant = CtkAssistantView(bodies[Tab.ASSISTANT])
         self.navigator.show_tab(Tab.DASHBOARD)
 
     def run(self) -> None:

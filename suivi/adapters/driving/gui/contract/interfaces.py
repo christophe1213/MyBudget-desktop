@@ -11,7 +11,7 @@ il suffit d'écrire une nouvelle implémentation de ces interfaces (voir views/t
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from .dto import (AuthForm, AuthMode, ChartData, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
                   DeviceRow, LabelEntry,
@@ -811,6 +811,83 @@ class SyncView(ABC):
     def show_journal(self, lines: Sequence[str], location: str) -> None: ...
 
 
+# ---------------------------------------------------------------- assistant budget
+class AssistantListener(ABC):
+    @abstractmethod
+    def on_send(self) -> None:
+        """Envoyer la question saisie dans le champ."""
+
+    @abstractmethod
+    def on_pick_question(self, text: str) -> None:
+        """Poser une question proposée (exemple ou suggestion de l'assistant)."""
+
+    @abstractmethod
+    def on_new_conversation(self) -> None: ...
+
+    @abstractmethod
+    def on_save_settings(self) -> None: ...
+
+    @abstractmethod
+    def on_check_connection(self) -> None: ...
+
+
+class AssistantView(ABC):
+    """Page « Assistant » : une conversation, des exemples de questions et les réglages de la connexion."""
+
+    @abstractmethod
+    def set_listener(self, listener: AssistantListener) -> None: ...
+
+    @abstractmethod
+    def show_settings(self, url: str, token: str, send_labels: bool) -> None: ...
+
+    @abstractmethod
+    def get_settings(self) -> tuple[str, str, bool]:
+        """(adresse, jeton, envoyer les libellés ?) tels qu'ils sont saisis."""
+
+    @abstractmethod
+    def show_scopes(self, names: Sequence[str]) -> None:
+        """Choix du périmètre de la question : « Tous les portefeuilles » puis chaque portefeuille. Le choix en cours
+        est conservé s'il existe encore."""
+
+    @abstractmethod
+    def get_scope(self) -> str: ...
+
+    @abstractmethod
+    def show_quick_questions(self, questions: Sequence[str]) -> None: ...
+
+    @abstractmethod
+    def show_suggestions(self, items: Sequence[str]) -> None:
+        """Questions de suivi proposées par l'assistant (vide : on les efface)."""
+
+    @abstractmethod
+    def get_question(self) -> str: ...
+
+    @abstractmethod
+    def clear_question(self) -> None: ...
+
+    @abstractmethod
+    def add_message(self, kind: str, text: str, meta: str = "") -> None:
+        """Ajoute une bulle à la conversation (kind : MESSAGE_USER / ASSISTANT / ERROR / INFO)."""
+
+    @abstractmethod
+    def clear_conversation(self) -> None: ...
+
+    @abstractmethod
+    def set_busy(self, busy: bool) -> None:
+        """Une réponse est attendue : on le montre et on empêche d'envoyer une autre question en même temps."""
+
+    @abstractmethod
+    def show_status(self, text: str, level: str) -> None:
+        """État de la connexion (level : STATUS_NEUTRAL / OK / WARNING / ERROR)."""
+
+    @abstractmethod
+    def run_in_background(self, work: Callable[[], object], on_done: Callable[[object], None],
+                          on_error: Callable[[Exception], None]) -> None:
+        """Exécute `work` (un appel réseau, parfois long) sans bloquer l'interface, puis appelle `on_done(résultat)` ou
+        `on_error(exception)` dans le fil de l'interface."""
+
+
+
 class UserInterface(ABC):
     """Regroupe toutes les vues d'une bibliothèque graphique (fabrique abstraite).
 
@@ -835,6 +912,7 @@ class UserInterface(ABC):
     screens: Optional[Screens] = None
     sync: Optional[SyncView] = None   # facultatif : sans lui (ou sans journal), l'onglet reste autonome
     transactions_page: Optional[TransactionsPageView] = None   # facultatif : page « Transactions » (customtkinter)
+    assistant: Optional[AssistantView] = None   # facultatif : page « Assistant » (customtkinter)
 
     @abstractmethod
     def run(self) -> None:

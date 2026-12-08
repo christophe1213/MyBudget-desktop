@@ -187,3 +187,53 @@ class KnownDevice:
     last_sent: Optional[dt.datetime] = None      # dernier envoi PC -> appareil confirmé par l'appareil
     last_received: Optional[dt.datetime] = None  # dernière réception appareil -> PC réussie
     renamed: bool = False
+
+
+class Connectivity(Enum):
+    """Résultat d'un test de connexion à l'assistant."""
+    ONLINE = "online"                        # l'assistant répond au niveau réseau
+    NO_INTERNET = "no_internet"              # pas de connexion Internet
+    API_UNREACHABLE = "api_unreachable"      # Internet fonctionne, mais pas l'adresse de l'assistant
+
+
+@dataclass(frozen=True)
+class AssistantSettings:
+    url: str = ""                 # adresse de l'API de l'assistant (https://… ; http:// seulement en local)
+    token: str = ""               # jeton de cet appareil (secret : conservé en local, jamais affiché en clair)
+    send_labels: bool = False     # envoyer aussi les libellés des transactions ? (données personnelles : non par défaut)
+
+
+@dataclass(frozen=True)
+class AssistantHealth:
+    model: str
+    gemini_configured: bool       # la clé Gemini est renseignée côté serveur
+    tokens_configured: bool       # au moins un jeton d'appareil est configuré côté serveur
+
+
+@dataclass(frozen=True)
+class ChatTurn:
+    role: str                     # "user" ou "assistant"
+    text: str
+
+
+@dataclass(frozen=True)
+class AssistantRequest:
+    """Une question prête à partir : le digest est déjà construit, il ne reste que l'envoi (qui peut durer)."""
+    url: str
+    token: str
+    payload: dict
+
+
+@dataclass(frozen=True)
+class AssistantAnswer:
+    text: str
+    suggestions: tuple = ()
+    model: str = ""
+    cached: bool = False
+
+
+@dataclass(frozen=True)
+class ConnectionReport:
+    connectivity: Connectivity
+    message: str                  # phrase prête à afficher
+    health: Optional[AssistantHealth] = None

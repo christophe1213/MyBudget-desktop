@@ -16,7 +16,8 @@ from ...domain.model.transaction import Transaction
 from ...domain.model.wallet import WalletCatalog
 from ...domain.services.reports import Report
 from ...domain.model.transaction import Kind
-from ..dto import KnownDevice, LabelSuggestion, LedgerFileContent, LocalSession
+from ..dto import (AssistantAnswer, AssistantHealth, AssistantSettings, Connectivity, KnownDevice, LabelSuggestion,
+                   LedgerFileContent, LocalSession)
 
 
 class LedgerRepository(ABC):
@@ -156,6 +157,33 @@ class DeviceRegistry(ABC):
         """Oublie l'appareil (sans effet s'il est inconnu)."""
 
 
+class AssistantSettingsStore(ABC):
+    """Réglages de l'assistant (adresse de l'API, jeton, options), conservés en local sur ce poste."""
+
+    @abstractmethod
+    def load(self) -> AssistantSettings:
+        """Les réglages enregistrés ; des réglages vides si rien n'est enregistré (ou si le fichier est illisible)."""
+
+    @abstractmethod
+    def save(self, settings: AssistantSettings) -> None:
+        """Lève StorageError si l'écriture échoue."""
+
+
+class AssistantGateway(ABC):
+    """Parle à l'API de l'assistant (POST /chat, GET /health) et teste la connexion. Appels bloquants : à faire hors du
+    thread de l'interface. Tout échec est une AssistantError avec un message lisible."""
+
+    @abstractmethod
+    def probe(self, url: str) -> Connectivity:
+        """Joint-on l'API ? Sinon, est-ce faute d'Internet ou faute de l'API ? (ne lève jamais d'exception)"""
+
+    @abstractmethod
+    def health(self, url: str) -> AssistantHealth: ...
+
+    @abstractmethod
+    def chat(self, url: str, token: str, payload: dict) -> AssistantAnswer: ...
+
+
 @dataclass(frozen=True)
 class DrivenPorts:
     """Tout ce que `bootstrap` attend des adaptateurs pilotés (un lot cohérent)."""
@@ -169,6 +197,8 @@ class DrivenPorts:
     clock: Clock
     labels: LabelSuggestions
     devices: DeviceRegistry
+    assistant_settings: AssistantSettingsStore
+    assistant: AssistantGateway
 
 
 # ---- authentification ------------------------------------------------------------------------------

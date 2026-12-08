@@ -46,6 +46,11 @@ restent après chaque ajout pour enchaîner les saisies. **Détail par catégori
 **Du / Au** (bornes incluses, champ vide = pas de limite), cumulables ; « Tout afficher » remet tout à zéro. Le solde cumulé
 d'une ligne est celui de la catégorie sur tout son historique : filtrer ne change que les lignes affichées.
 
+**Assistant** (onglet « Assistant », interface customtkinter) : un chatbot qui répond aux questions sur le budget en s'appuyant
+sur votre API FastAPI + Gemini. Avant chaque question la connexion est vérifiée (« pas d'Internet » ≠ « assistant injoignable »,
+rien n'est envoyé dans le vide), les appels se font en arrière-plan, et seul un digest chiffré est envoyé (libellés des
+transactions en option). Réglages (adresse, jeton) dans `assistant.json`. Détails : `docs/assistant.md`.
+
 **Appareils de synchronisation** : chaque appareil se présente à la connexion (message `hello` : identifiant stable + nom) ;
 le PC retient son nom, sa dernière adresse IP et la date de sa dernière synchronisation réussie (envoi confirmé par l'appareil,
 réception fusionnée). À la connexion suivante, le champ « Synchroniser à partir du » est rempli tout seul avec cette date
@@ -237,6 +242,10 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_sqlite_schema.py` | Le schéma (contraintes, UUID, cascade), l'écriture différentielle, le journal en base |
 | `test_label_suggestions.py` | Autocomplétion : filtrage (accents, casse), règle d'enregistrement, même contrat pour la mémoire de libellés en RAM et SQLite, migration V3 → V4 et sauvegarde de la base |
 | `test_category_detail_filter.py` | Détail par catégorie : filtres catégorie / jour précis / période Du–Au cumulables, bornes incluses, période refusée, « Tout afficher » |
+| `test_assistant_digest.py` | Assistant : contenu du digest, conventions de calcul, conformité au contrat de l'API (`assistant_api_contract.py`) |
+| `test_assistant_use_case.py` | Assistant : réglages (https obligatoire hors local), question, connexion vérifiée avant l'envoi |
+| `test_assistant_gateway.py` | Assistant : client HTTP contre un vrai serveur local, test de connexion Internet / API, fichier de réglages |
+| `test_assistant_controller.py` | Assistant : page de bout en bout (vue simulée, vraie application) et vraie vue customtkinter |
 | `test_devices.py` | Appareils de synchronisation : règles du cas d'usage (nom, date proposée), même contrat pour la RAM et SQLite, protocole (`hello`, `request` avec date), migration V4 → V5 |
 | `test_date_input.py` | Champ de date : masque de saisie, grille du calendrier, validation (sans écran) |
 | `test_budget_transfer.py` | Onglet Budget : transfert depuis un autre portefeuille, budget source modifiable, refus, restauration, SQLite |

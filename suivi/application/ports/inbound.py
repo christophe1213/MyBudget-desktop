@@ -18,8 +18,9 @@ from ...domain.services.dashboard import BudgetShares, FlowSeries
 from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
-from ..dto import (CategoryInfo, ImportPreview, KnownDevice, LabelSuggestion, PageSummary, PendingLine, Registration,
-                   SyncExport, SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
+from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, CategoryInfo, ChatTurn, ConnectionReport,
+                   ImportPreview, KnownDevice, LabelSuggestion, PageSummary, PendingLine, Registration, SyncExport,
+                   SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
 
 
 class EventSource(ABC):
@@ -465,3 +466,29 @@ class ManageDevices(ABC):
     def suggested_start(self, keys: Sequence[str]) -> Optional[dt.date]:
         """Date de départ à proposer pour synchroniser ces appareils : celle de leur plus ancienne synchronisation (un
         appareil qui n'a jamais été synchronisé, ou inconnu, impose tout l'historique : None)."""
+
+
+class ChatWithAssistant(ABC):
+    """L'assistant budget : questions en langage naturel sur les portefeuilles, via l'API de l'assistant."""
+
+    @abstractmethod
+    def settings(self) -> AssistantSettings: ...
+
+    @abstractmethod
+    def save_settings(self, url: str, token: str, send_labels: bool) -> None:
+        """DomainError si l'adresse est invalide, ou en http:// hors réseau local (les données doivent être chiffrées)."""
+
+    @abstractmethod
+    def prepare(self, question: str, history: Sequence[ChatTurn], wallet: Optional[str]) -> AssistantRequest:
+        """Valide la question et construit le digest des portefeuilles (`wallet` : un seul, ou None = tous). Rapide, à
+        faire dans le thread de l'interface. DomainError si la question est vide ou trop longue ; AssistantError
+        (not_configured) si l'adresse ou le jeton manquent."""
+
+    @abstractmethod
+    def send(self, request: AssistantRequest) -> AssistantAnswer:
+        """Vérifie la connexion puis interroge l'assistant. Bloquant : à faire hors du thread de l'interface. Lève
+        AssistantError (hors ligne, injoignable, jeton refusé, quota, délai dépassé…)."""
+
+    @abstractmethod
+    def check(self) -> ConnectionReport:
+        """Teste la connexion et l'état de l'assistant (bloquant)."""

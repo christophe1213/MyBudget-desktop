@@ -11,7 +11,9 @@ from .excel.importer import ExcelTransactionImporter
 from .excel.ledger_files import ExcelLedgerFiles
 from .excel.locations import FileLocationPolicy
 from .excel.repository import ExcelLedgerRepository
+from .assistant_settings import JsonFileAssistantSettings
 from .excel.report_exporter import ExcelReportExporter
+from .http_assistant import HttpAssistantGateway
 from .memory_devices import InMemoryDeviceRegistry
 from .memory_labels import InMemoryLabelSuggestions
 from .sqlite.journal import SqliteSyncJournal
@@ -36,7 +38,8 @@ def excel_ports(data_dir: str) -> DrivenPorts:
         importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock(),
         labels=InMemoryLabelSuggestions(),      # sans base : les libellés et les appareils ne survivent pas à la session
-        devices=InMemoryDeviceRegistry())
+        devices=InMemoryDeviceRegistry(),
+        assistant_settings=JsonFileAssistantSettings(data_dir), assistant=HttpAssistantGateway())
 
 
 def sqlite_ports(data_dir: str) -> DrivenPorts:
@@ -48,7 +51,8 @@ def sqlite_ports(data_dir: str) -> DrivenPorts:
         registry=SqliteWalletRegistry(database, WalletRef(DEFAULT_WALLET_NAME, str(uuid.uuid4()))),
         importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock(), labels=SqliteLabelSuggestions(database),
-        devices=SqliteDeviceRegistry(database))
+        devices=SqliteDeviceRegistry(database),
+        assistant_settings=JsonFileAssistantSettings(data_dir), assistant=HttpAssistantGateway())
 
 
 def sqlite_journal(data_dir: str) -> SyncJournal:

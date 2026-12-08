@@ -19,6 +19,7 @@ class Tab(Enum):
     ANALYSIS = 7
     WALLETS = 8
     SYNC = 9
+    ASSISTANT = 11     # déclaré en dernier : s'affiche après « Synchronisation »
 
 
 @dataclass(frozen=True)
@@ -194,3 +195,9 @@ class TransferForm:
     line_amount: str    # montant de la ligne à ajouter au panier (vide = tout le reste du budget)
     target_budget: str = ""   # budget RÉCEPTEUR de la ligne, dans le portefeuille destinataire (vide = automatique)
     with_fee: bool = True     # option « Avec frais » : sinon `fee` et `fee_budget` sont ignorés
+
+
+# ---- assistant ------------------------------------------------------------------------------------------------
+ASSISTANT_ALL_WALLETS = "Tous les portefeuilles"
+MESSAGE_USER, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO = "user", "assistant", "error", "info"
+STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING, STATUS_ERROR = "neutral", "ok", "warning", "error"

@@ -129,7 +129,8 @@ def make_ports() -> DrivenPorts:
                        importer=FakeImporter(), exporter=FakeExporter(), files=InMemoryLedgerFiles(),
                        opener=RecordingOpener(),
                        clock=FixedClock(), labels=InMemoryLabelSuggestions(),
-                       devices=InMemoryDeviceRegistry())
+                       devices=InMemoryDeviceRegistry(), assistant_settings=InMemoryAssistantSettings(),
+                       assistant=FakeAssistantGateway())
 
 
 def make_ui() -> SimpleNamespace:
@@ -152,6 +153,51 @@ def make_ui() -> SimpleNamespace:
     ui.analysis.get_category.return_value = ""
     ui.analysis.get_budget_text.return_value = ""
     return ui
+
+
+# ---- assistant : réglages en mémoire et passerelle programmable -----------------------------------------------
+from suivi.application.dto import (AssistantAnswer, AssistantHealth, AssistantSettings,  # noqa: E402
+                                   Connectivity)
+from suivi.application.errors import AssistantError  # noqa: E402
+from suivi.application.ports.outbound import AssistantGateway, AssistantSettingsStore  # noqa: E402
+
+
+class InMemoryAssistantSettings(AssistantSettingsStore):
+    def __init__(self, settings=AssistantSettings()):
+        self.settings = settings
+
+    def load(self):
+        return self.settings
+
+    def save(self, settings):
+        self.settings = settings
+
+
+class FakeAssistantGateway(AssistantGateway):
+    """Passerelle de test : on choisit la connectivité et la réponse (ou l'erreur) ; on garde ce qui a été envoyé."""
+
+    def __init__(self):
+        self.connectivity = Connectivity.ONLINE
+        self.answer = AssistantAnswer("Réponse de test", ("Et le mois dernier ?",), "gemini-test", False)
+        self.error = None                       # une AssistantError à lever à la place de la réponse
+        self.health_result = AssistantHealth("gemini-test", True, True)
+        self.chats = []                         # (url, token, payload)
+        self.probes = []
+
+    def probe(self, url):
+        self.probes.append(url)
+        return self.connectivity
+
+    def health(self, url):
+        if isinstance(self.health_result, AssistantError):
+            raise self.health_result
+        return self.health_result
+
+    def chat(self, url, token, payload):
+        self.chats.append((url, token, payload))
+        if self.error is not None:
+            raise self.error
+        return self.answer
 
 
 # ---- authentification : adaptateurs en mémoire -----------------------------------------------------------

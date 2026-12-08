@@ -10,8 +10,9 @@ Authentification     : `auth_ports` (comptes) est ind√©pendant de `ports` (donn√
 """
 from __future__ import annotations
 
-from .adapters.driving.gui.contract.interfaces import SyncView, TransactionsPageView, UserInterface
+from .adapters.driving.gui.contract.interfaces import AssistantView, SyncView, TransactionsPageView, UserInterface
 from .adapters.driving.gui.controllers.analysis import AnalysisController
+from .adapters.driving.gui.controllers.assistant import AssistantController
 from .adapters.driving.gui.controllers.auth import AuthController
 from .adapters.driving.gui.controllers.balances import BalanceController, CategoryDetailController
 from .adapters.driving.gui.controllers.base import Controller
@@ -30,6 +31,7 @@ from .application.dto import UserInfo
 from .application.ports.outbound import AuthPorts, DrivenPorts, SyncJournal
 from .application.session import LedgerSession
 from .application.use_cases.analysis import AnalysisUseCase
+from .application.use_cases.assistant import AssistantUseCase
 from .application.use_cases.auth import AuthService
 from .application.use_cases.balances import BalancesUseCase
 from .application.use_cases.budget_transfer import BudgetTransferUseCase
@@ -139,6 +141,9 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
     if sync_journal is not None and isinstance(getattr(ui, "sync", None), SyncView):
         sync = SyncUseCase(session, wallets, ports.ledgers, sync_journal, ports.clock, events)
         controllers.append(SyncController(events, d, ui.sync, sync, DeviceMemoryUseCase(ports.devices, ports.clock)))
+    if isinstance(getattr(ui, "assistant", None), AssistantView):
+        assistant = AssistantUseCase(ports.assistant_settings, ports.assistant, wallets, ports.ledgers, ports.clock)
+        controllers.append(AssistantController(events, d, ui.assistant, assistant, wallets))
     application = Application(ui, wallets, controllers)
 
     # authentification (facultative : seulement si on fournit ses adaptateurs ET que l'interface sait l'afficher)
