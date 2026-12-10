@@ -181,8 +181,9 @@ class FakeAssistantGateway(AssistantGateway):
         self.answer = AssistantAnswer("Réponse de test", ("Et le mois dernier ?",), "gemini-test", False)
         self.error = None                       # une AssistantError à lever à la place de la réponse
         self.health_result = AssistantHealth("gemini-test", True, True)
-        self.chats = []                         # (url, token, payload)
+        self.chats = []                         # (url, token, payload) : copie de la requête à l'instant de l'envoi
         self.probes = []
+        self.script = []                        # réponses (AssistantAnswer ou exception) à servir dans l'ordre, avant `answer`
 
     def probe(self, url):
         self.probes.append(url)
@@ -194,7 +195,13 @@ class FakeAssistantGateway(AssistantGateway):
         return self.health_result
 
     def chat(self, url, token, payload):
-        self.chats.append((url, token, payload))
+        import copy
+        self.chats.append((url, token, copy.deepcopy(payload)))
+        if self.script:
+            sortie = self.script.pop(0)
+            if isinstance(sortie, Exception):
+                raise sortie
+            return sortie
         if self.error is not None:
             raise self.error
         return self.answer

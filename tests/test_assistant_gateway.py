@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from suivi.adapters.driven.assistant_settings import SETTINGS_FILE, JsonFileAssistantSettings
 from suivi.adapters.driven.http_assistant import HttpAssistantGateway
-from suivi.application.dto import AssistantSettings, Connectivity
+from suivi.application.dto import AssistantSettings, Connectivity, ToolCall
 from suivi.application.errors import AssistantError, StorageError
 from suivi.domain.services.network import is_local_host
 
@@ -96,6 +96,31 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(headers["Authorization"], f"Bearer {TOKEN}")
         self.assertTrue(headers["Content-Type"].startswith("application/json"))
         self.assertEqual(body, PAYLOAD)
+
+    def test_appels_d_outils(self):
+        self.respond(200, {"reponse": "", "suggestions": [], "modele": "gemini-test", "en_cache": False, "appels_outils": [
+            {"id": "c1", "nom": "resume_mensuel", "arguments": {"mois": "2026-05"}, "signature": "c2lnbmF0dXJl"},
+            {"id": None, "nom": "periode_disponible", "arguments": {}, "signature": None},
+            {"nom": "x", "arguments": "illisible"}, {"nom": ""}, {"nom": 5}, "pas un objet"]})
+        answer = self.chat()
+        self.assertEqual(answer.text, "")
+        self.assertEqual(answer.calls, (ToolCall("resume_mensuel", {"mois": "2026-05"}, "c1", "c2lnbmF0dXJl"),
+                                        ToolCall("periode_disponible", {}, None, None), ToolCall("x", {}, None, None)))
+
+    def test_ni_reponse_ni_appels(self):
+        for body in ({"reponse": "", "appels_outils": []}, {"reponse": "", "appels_outils": ["pas un objet"]}):
+            self.respond(200, body)
+            with self.assertRaises(AssistantError) as raised:
+                self.chat()
+            self.assertEqual(raised.exception.code, "server")
+
+    def test_les_outils_et_les_etapes_partent_dans_la_requete(self):
+        self.respond(200, {"reponse": "ok"})
+        payload = {**PAYLOAD, "outils": [{"nom": "periode_disponible", "description": "x"}],
+                   "etapes": [{"appels": [{"nom": "periode_disponible", "arguments": {}, "signature": "c2ln"}],
+                               "resultats": [{"nom": "periode_disponible", "contenu": {"premiere_date": "2026-01-01"}}]}]}
+        self.gateway.chat(self.url, TOKEN, payload)
+        self.assertEqual(StubApi.seen[0][3], payload)                                       # tel quel, accents compris
 
     def test_adresse_avec_barre_finale_et_accents(self):
         self.respond(200, {"reponse": "Café à 2 000 Ar"})
@@ -288,6 +313,17 @@ class SettingsFileTest(unittest.TestCase):
             with open(self.path, "w", encoding="utf-8") as f:
                 f.write(content)
             self.assertEqual(self.store.load(), AssistantSettings(), content)
+
+    def test_consultation_de_l_historique_activee_par_defaut(self):
+        self.assertTrue(AssistantSettings().use_tools)
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"url": "https://a.example.com", "token": "abc"}, f)                  # ancien fichier, sans la clé
+        self.assertTrue(self.store.load().use_tools)
+        self.store.save(AssistantSettings("https://a.example.com", "abc", False, False))
+        self.assertEqual(self.store.load(), AssistantSettings("https://a.example.com", "abc", False, False))
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"use_tools": "non"}, f)                                              # valeur douteuse : on ne coupe pas
+        self.assertTrue(self.store.load().use_tools)
 
     def test_champs_nettoyes(self):
         with open(self.path, "w", encoding="utf-8") as f:

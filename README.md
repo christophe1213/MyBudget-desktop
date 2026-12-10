@@ -49,7 +49,8 @@ d'une ligne est celui de la catégorie sur tout son historique : filtrer ne chan
 **Assistant** (onglet « Assistant », interface customtkinter) : un chatbot qui répond aux questions sur le budget en s'appuyant
 sur votre API FastAPI + Gemini. Avant chaque question la connexion est vérifiée (« pas d'Internet » ≠ « assistant injoignable »,
 rien n'est envoyé dans le vide), les appels se font en arrière-plan, et seul un digest chiffré est envoyé (libellés des
-transactions en option). Réglages (adresse, jeton) dans `assistant.json`. Détails : `docs/assistant.md`.
+transactions en option). Pour les anciennes données, l'assistant demande lui-même des **outils de lecture** (un mois, une
+période) que MyBudget exécute en local : seul le petit résultat part, et « Données consultées » vous montre quoi. Réglages (adresse, jeton) dans `assistant.json`. Détails : `docs/assistant.md`.
 
 **Appareils de synchronisation** : chaque appareil se présente à la connexion (message `hello` : identifiant stable + nom) ;
 le PC retient son nom, sa dernière adresse IP et la date de sa dernière synchronisation réussie (envoi confirmé par l'appareil,
@@ -244,6 +245,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_category_detail_filter.py` | Détail par catégorie : filtres catégorie / jour précis / période Du–Au cumulables, bornes incluses, période refusée, « Tout afficher » |
 | `test_assistant_digest.py` | Assistant : contenu du digest, conventions de calcul, conformité au contrat de l'API (`assistant_api_contract.py`) |
 | `test_assistant_use_case.py` | Assistant : réglages (https obligatoire hors local), question, connexion vérifiée avant l'envoi |
+| `test_assistant_tools.py` | Assistant : outils de lecture (mois, période, erreurs lisibles, confidentialité, taille, conformité à l'API) |
 | `test_assistant_gateway.py` | Assistant : client HTTP contre un vrai serveur local, test de connexion Internet / API, fichier de réglages |
 | `test_assistant_controller.py` | Assistant : page de bout en bout (vue simulée, vraie application) et vraie vue customtkinter |
 | `test_devices.py` | Appareils de synchronisation : règles du cas d'usage (nom, date proposée), même contrat pour la RAM et SQLite, protocole (`hello`, `request` avec date), migration V4 → V5 |

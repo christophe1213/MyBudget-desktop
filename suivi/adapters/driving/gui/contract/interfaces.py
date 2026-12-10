@@ -838,11 +838,11 @@ class AssistantView(ABC):
     def set_listener(self, listener: AssistantListener) -> None: ...
 
     @abstractmethod
-    def show_settings(self, url: str, token: str, send_labels: bool) -> None: ...
+    def show_settings(self, url: str, token: str, send_labels: bool, use_tools: bool) -> None: ...
 
     @abstractmethod
-    def get_settings(self) -> tuple[str, str, bool]:
-        """(adresse, jeton, envoyer les libellés ?) tels qu'ils sont saisis."""
+    def get_settings(self) -> tuple[str, str, bool, bool]:
+        """(adresse, jeton, envoyer les libellés ?, autoriser la consultation de l'historique ?) tels que saisis."""
 
     @abstractmethod
     def show_scopes(self, names: Sequence[str]) -> None:
@@ -867,7 +867,7 @@ class AssistantView(ABC):
 
     @abstractmethod
     def add_message(self, kind: str, text: str, meta: str = "") -> None:
-        """Ajoute une bulle à la conversation (kind : MESSAGE_USER / ASSISTANT / ERROR / INFO)."""
+        """Ajoute une bulle à la conversation (kind : MESSAGE_USER / ASSISTANT / ERROR / INFO / TOOLS)."""
 
     @abstractmethod
     def clear_conversation(self) -> None: ...

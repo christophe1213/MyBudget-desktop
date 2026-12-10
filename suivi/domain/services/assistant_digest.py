@@ -1,7 +1,7 @@
 """Le « digest » envoyé à l'assistant : un résumé chiffré des portefeuilles, construit à partir des livres de comptes.
 
 Python pur. Le format est celui attendu par l'API de l'assistant (`ContexteFinancier`) : soldes, budgets du mois, dépenses
-par mois et par catégorie (3 derniers mois), transactions récentes, frais de transfert. On n'envoie que le strict
+par mois et par catégorie (12 derniers mois), transactions récentes, frais de transfert. On n'envoie que le strict
 nécessaire : jamais le détail complet de l'historique, et les libellés des transactions seulement si on le demande.
 
 Conventions :
@@ -24,7 +24,7 @@ from .transaction_ops import FEE_PREFIX, TRANSFER_IN_PREFIX, TRANSFER_OUT_PREFIX
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
           "novembre", "décembre")
 ALL_WALLETS = "Tous"
-MONTHS_ANALYSED = 3
+MONTHS_ANALYSED = 12      # les agrégats (mois × catégorie) sont petits : un an entier suffit aux comparaisons
 MAX_BUDGETS, MAX_MONTHLY_EXPENSES, MAX_RECENT = 60, 200, 30
 NAME_LENGTH, LABEL_LENGTH = 80, 120
 

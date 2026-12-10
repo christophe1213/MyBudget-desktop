@@ -201,6 +201,7 @@ class AssistantSettings:
     url: str = ""                 # adresse de l'API de l'assistant (https://… ; http:// seulement en local)
     token: str = ""               # jeton de cet appareil (secret : conservé en local, jamais affiché en clair)
     send_labels: bool = False     # envoyer aussi les libellés des transactions ? (données personnelles : non par défaut)
+    use_tools: bool = True        # l'assistant peut-il consulter l'historique (mois, transactions) par des outils ?
 
 
 @dataclass(frozen=True)
@@ -217,11 +218,26 @@ class ChatTurn:
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    """Un outil demandé par l'assistant. `id` et `signature` sont opaques : ils sont renvoyés tels quels à l'API."""
+    name: str
+    arguments: dict
+    id: Optional[str] = None
+    signature: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class AssistantRequest:
-    """Une question prête à partir : le digest est déjà construit, il ne reste que l'envoi (qui peut durer)."""
+    """Une question prête à partir : le digest est déjà construit, il ne reste que l'envoi (qui peut durer).
+    `snapshot` : les livres de comptes tels qu'ils étaient à la question ; les outils demandés par l'assistant
+    s'exécutent dessus, hors du fil de l'interface (jamais sur les données qui continuent d'évoluer)."""
     url: str
     token: str
     payload: dict
+    snapshot: tuple = ()                 # ((nom du portefeuille, Ledger), ...)
+    scope: Optional[str] = None          # un seul portefeuille, ou None pour tous
+    send_labels: bool = False
+    use_tools: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,6 +246,8 @@ class AssistantAnswer:
     suggestions: tuple = ()
     model: str = ""
     cached: bool = False
+    calls: tuple = ()           # ToolCall : l'assistant demande des outils (alors `text` est vide)
+    consulted: tuple = ()       # ce qui a été consulté pour obtenir cette réponse, en clair (« résumé de 2026-05 »)
 
 
 @dataclass(frozen=True)

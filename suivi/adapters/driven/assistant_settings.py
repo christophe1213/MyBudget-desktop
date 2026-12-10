@@ -28,14 +28,15 @@ class JsonFileAssistantSettings(AssistantSettingsStore):
         if not isinstance(data, dict):
             return AssistantSettings()
         text = lambda key: data[key].strip() if isinstance(data.get(key), str) else ""  # noqa: E731
-        return AssistantSettings(text("url"), text("token"), data.get("send_labels") is True)
+        return AssistantSettings(text("url"), text("token"), data.get("send_labels") is True,
+                                 data.get("use_tools") is not False)        # activé tant qu'on ne l'a pas coupé
 
     def save(self, settings: AssistantSettings) -> None:
         temporary = self._path + ".tmp"
         try:
             with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-                json.dump({"url": settings.url, "token": settings.token, "send_labels": settings.send_labels}, f,
-                          ensure_ascii=False, indent=2)
+                json.dump({"url": settings.url, "token": settings.token, "send_labels": settings.send_labels,
+                           "use_tools": settings.use_tools}, f, ensure_ascii=False, indent=2)
             os.replace(temporary, self._path)
         except OSError as e:
             raise StorageError(f"Impossible d'enregistrer les réglages de l'assistant : {e}") from e

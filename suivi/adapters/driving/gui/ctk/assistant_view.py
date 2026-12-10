@@ -12,8 +12,8 @@ from typing import Callable, Optional, Sequence
 import customtkinter as ctk
 
 from . import theme as t
-from ..contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO, MESSAGE_USER,
-                            STATUS_ERROR, STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
+from ..contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO, MESSAGE_TOOLS,
+                            MESSAGE_USER, STATUS_ERROR, STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
 from ..contract.interfaces import AssistantListener, AssistantView
 from .widgets import button, combo, entry, label
 
@@ -23,7 +23,8 @@ _STATUS_COLORS = {STATUS_NEUTRAL: (t.SURFACE, t.MUTED), STATUS_OK: (t.GREEN_LIGH
                   STATUS_WARNING: (t.AMBER_LIGHT, t.AMBER_DARK), STATUS_ERROR: (t.RED_LIGHT, t.RED)}
 _BUBBLES = {   # nature -> (fond, texte, côté)
     MESSAGE_USER: (t.GREEN, t.WHITE, "e"), MESSAGE_ASSISTANT: (t.GREEN_LIGHT, t.TEXT, "w"),
-    MESSAGE_ERROR: (t.RED_LIGHT, t.RED, "w"), MESSAGE_INFO: ("transparent", t.MUTED, "w")}
+    MESSAGE_ERROR: (t.RED_LIGHT, t.RED, "w"), MESSAGE_INFO: ("transparent", t.MUTED, "w"),
+    MESSAGE_TOOLS: (t.SURFACE, t.MUTED, "w")}
 
 
 class CtkAssistantView(AssistantView):
@@ -35,6 +36,7 @@ class CtkAssistantView(AssistantView):
         self._url = ctk.StringVar()
         self._token = ctk.StringVar()
         self._send_labels = ctk.BooleanVar(value=False)
+        self._use_tools = ctk.BooleanVar(value=True)
         self._show_token = ctk.BooleanVar(value=False)
         self._quick: Sequence[str] = ()
         self._has_messages = False
@@ -72,10 +74,15 @@ class CtkAssistantView(AssistantView):
         ctk.CTkCheckBox(self._settings, text="Inclure les libellés des transactions dans les questions",
                         variable=self._send_labels, font=t.font(13), text_color=t.TEXT, **checkbox).pack(
             anchor="w", padx=16, pady=(6, 2))
-        label(self._settings, "Envoyés à l'assistant pour répondre : soldes, budgets du mois, dépenses par catégorie et "
-                              "transactions récentes. Les libellés (ex. « Taxi-be ») ne le sont que si vous cochez "
-                              "cette case. Le jeton reste sur ce poste.", "muted", wraplength=760).pack(
-            anchor="w", padx=16, pady=(0, 6))
+        ctk.CTkCheckBox(self._settings, text="Autoriser l'assistant à consulter l'historique (un mois, une période)",
+                        variable=self._use_tools, font=t.font(13), text_color=t.TEXT, **checkbox).pack(
+            anchor="w", padx=16, pady=(2, 2))
+        label(self._settings, "Toujours envoyés pour répondre : soldes, budgets du mois, dépenses par catégorie sur 12 mois "
+                              "et transactions récentes. Si la consultation est autorisée, l'assistant peut en plus "
+                              "demander un mois ou une période précise (« mes dépenses de mai ») : seul ce résultat "
+                              "part, jamais toute la base, et vous voyez « Données consultées ». Les libellés "
+                              "(ex. « Taxi-be ») ne partent que si la case ci-dessus est cochée. Le jeton reste sur "
+                              "ce poste.", "muted", wraplength=760).pack(anchor="w", padx=16, pady=(0, 6))
         button(self._settings, "Enregistrer", lambda: self._act("on_save_settings"), "primary", 120).pack(
             anchor="w", padx=16, pady=(0, 14))
         self._settings.grid(row=1, column=0, sticky="ew", pady=(0, 8))
@@ -111,15 +118,16 @@ class CtkAssistantView(AssistantView):
         if self._listener is not None:
             getattr(self._listener, name)(*args)
 
-    def show_settings(self, url: str, token: str, send_labels: bool) -> None:
+    def show_settings(self, url: str, token: str, send_labels: bool, use_tools: bool) -> None:
         self._url.set(url)
         self._token.set(token)
         self._send_labels.set(send_labels)
+        self._use_tools.set(use_tools)
         if not url or not token:
             self._open_settings(True)         # pas encore configuré : on montre où le faire
 
-    def get_settings(self) -> tuple[str, str, bool]:
-        return self._url.get(), self._token.get(), bool(self._send_labels.get())
+    def get_settings(self) -> tuple[str, str, bool, bool]:
+        return self._url.get(), self._token.get(), bool(self._send_labels.get()), bool(self._use_tools.get())
 
     def _toggle_settings(self) -> None:
         self._open_settings(not self._settings.winfo_ismapped())

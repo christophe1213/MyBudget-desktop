@@ -475,7 +475,7 @@ class ChatWithAssistant(ABC):
     def settings(self) -> AssistantSettings: ...
 
     @abstractmethod
-    def save_settings(self, url: str, token: str, send_labels: bool) -> None:
+    def save_settings(self, url: str, token: str, send_labels: bool, use_tools: bool = True) -> None:
         """DomainError si l'adresse est invalide, ou en http:// hors réseau local (les données doivent être chiffrées)."""
 
     @abstractmethod

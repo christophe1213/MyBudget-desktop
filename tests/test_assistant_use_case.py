@@ -1,14 +1,16 @@
 """Cas d'usage de l'assistant : réglages, préparation de la question, vérification de la connexion avant l'envoi."""
 import datetime as dt
+import json
 import unittest
 from unittest.mock import MagicMock
 
 from suivi.application.dto import (AssistantAnswer, AssistantHealth, AssistantSettings, ChatTurn, Connectivity,
-                                   WalletSummary)
+                                   ToolCall, WalletSummary)
 from suivi.application.errors import AssistantError, StorageError
 from suivi.application.ports.inbound import ManageWallets
 from suivi.application.ports.outbound import LedgerRepository
-from suivi.application.use_cases.assistant import AssistantUseCase
+from suivi.application.use_cases.assistant import MAX_ROUNDS, AssistantUseCase
+from suivi.domain.services.assistant_tools import TOOL_DECLARATIONS
 from suivi.domain.model.errors import DomainError
 from suivi.domain.model.ledger import Ledger
 from suivi.domain.model.transaction import Kind
@@ -201,6 +203,144 @@ class AssistantUseCaseTest(unittest.TestCase):
         report = self.assistant.check()
         self.assertEqual(report.connectivity, Connectivity.ONLINE)
         self.assertTrue(report.message.startswith("Connecté, mais l'assistant est momentanément"))
+
+
+def calls(*items):
+    """Une réponse « l'assistant demande ces outils » : (nom, arguments[, id[, signature]])."""
+    return AssistantAnswer("", (), "gemini-test", False, tuple(ToolCall(*item) for item in items))
+
+
+FINAL = AssistantAnswer("En octobre : 400 Ar.", ("Et novembre ?",), "gemini-test", False)
+
+
+class AssistantToolLoopTest(unittest.TestCase):
+    """L'assistant demande des outils : on les exécute en local, on renvoie les résultats, jusqu'à la réponse."""
+
+    def setUp(self):
+        self.store = InMemoryAssistantSettings(AssistantSettings(URL, TOKEN, False, True))
+        self.gateway = FakeAssistantGateway()
+        self.wallets = MagicMock(spec=ManageWallets)
+        self.wallets.summaries.return_value = [WalletSummary("Caisse", "loc-caisse", True, 1, 600),
+                                               WalletSummary("Banque", "loc-banque", False, 1, 1000)]
+        self.ledgers = MagicMock(spec=LedgerRepository)
+        self.ledgers.load.side_effect = lambda location: ledger()
+        self.assistant = AssistantUseCase(self.store, self.gateway, self.wallets, self.ledgers, FixedClock(dt.date(2026, 12, 3)))
+
+    def ask(self, wallet=None, question="Analyse octobre"):
+        return self.assistant.send(self.assistant.prepare(question, [], wallet))
+
+    def sent(self, index):
+        return self.gateway.chats[index][2]
+
+    def test_sans_demande_d_outil_une_seule_requete_avec_les_outils_declares(self):
+        self.gateway.script = [FINAL]
+        answer = self.ask()
+        self.assertEqual((answer.text, answer.consulted), ("En octobre : 400 Ar.", ()))
+        self.assertEqual(len(self.gateway.chats), 1)
+        self.assertEqual((self.sent(0)["outils"], self.sent(0)["etapes"]), (TOOL_DECLARATIONS, []))
+        ChatRequest.model_validate(self.sent(0))
+
+    def test_un_tour_d_outil(self):
+        self.gateway.script = [calls(("resume_mensuel", {"mois": "2026-10"}, "c1", "U0lHTkFUVVJF")), FINAL]
+        answer = self.ask()
+        self.assertEqual((answer.text, answer.suggestions, answer.consulted), ("En octobre : 400 Ar.", ("Et novembre ?",), ("résumé de 2026-10",)))
+        self.assertEqual(len(self.gateway.chats), 2)
+        etape = self.sent(1)["etapes"][0]
+        self.assertEqual(etape["appels"], [{"nom": "resume_mensuel", "arguments": {"mois": "2026-10"}, "id": "c1",
+                                            "signature": "U0lHTkFUVVJF"}])                  # recopié à l'identique
+        self.assertEqual(etape["resultats"][0]["id"], "c1")
+        self.assertEqual(etape["resultats"][0]["contenu"]["total_depenses"], 800)           # calculé en local (2 portefeuilles × 400)
+        ChatRequest.model_validate(self.sent(1))                                            # accepté par l'API
+
+    def test_la_question_et_le_digest_sont_renvoyes_a_chaque_tour(self):
+        self.gateway.script = [calls(("periode_disponible", {})), FINAL]
+        self.ask()
+        first, second = self.sent(0), self.sent(1)
+        for key in ("question", "format", "historique", "contexte", "outils"):
+            self.assertEqual(first[key], second[key], key)
+        self.assertEqual(first["etapes"], [])
+
+    def test_appels_en_parallele_dans_l_ordre(self):
+        self.gateway.script = [calls(("resume_mensuel", {"mois": "2026-10"}), ("resume_mensuel", {"mois": "2024-01"}),
+                                     ("periode_disponible", {})), FINAL]
+        answer = self.ask()
+        etape = self.sent(1)["etapes"][0]
+        self.assertEqual([r["nom"] for r in etape["resultats"]], ["resume_mensuel", "resume_mensuel", "periode_disponible"])
+        self.assertEqual(etape["resultats"][0]["contenu"]["total_depenses"], 800)
+        self.assertIn("Aucune transaction en 2024-01", etape["resultats"][1]["contenu"]["erreur"])   # l'erreur est renvoyée
+        self.assertNotIn("id", etape["appels"][0])                                          # pas de champ vide
+        self.assertEqual(len(answer.consulted), 3)
+        ChatRequest.model_validate(self.sent(1))
+
+    def test_au_plus_quatre_appels_par_tour(self):
+        self.gateway.script = [calls(*[("periode_disponible", {})] * 6), FINAL]
+        self.ask()
+        self.assertEqual(len(self.sent(1)["etapes"][0]["appels"]), 4)
+
+    def test_plusieurs_tours_les_etapes_s_accumulent(self):
+        self.gateway.script = [calls(("periode_disponible", {})), calls(("resume_mensuel", {"mois": "2026-10"})), FINAL]
+        answer = self.ask()
+        self.assertEqual([len(self.sent(i)["etapes"]) for i in range(3)], [0, 1, 2])
+        self.assertEqual(answer.consulted, ("période des données disponibles", "résumé de 2026-10"))
+        ChatRequest.model_validate(self.sent(2))
+
+    def test_trop_de_tours(self):
+        self.gateway.script = [calls(("periode_disponible", {}))] * (MAX_ROUNDS + 3)
+        with self.assertRaises(AssistantError) as raised:
+            self.ask()
+        self.assertEqual(raised.exception.code, "server")
+        self.assertIn("trop d'étapes", raised.exception.message)
+        self.assertEqual(len(self.gateway.chats), MAX_ROUNDS + 1)
+
+    def test_la_connexion_n_est_verifiee_qu_une_fois_par_question(self):
+        self.gateway.script = [calls(("periode_disponible", {})), calls(("periode_disponible", {})), FINAL]
+        self.ask()
+        self.assertEqual(self.gateway.probes, [URL])
+
+    def test_consultation_desactivee(self):
+        self.store.settings = AssistantSettings(URL, TOKEN, False, False)
+        self.gateway.script = [FINAL]
+        self.ask()
+        self.assertNotIn("outils", self.sent(0))
+        self.assertNotIn("etapes", self.sent(0))
+        self.gateway.script = [calls(("periode_disponible", {}))]                   # un vieux serveur / un bug : refusé
+        with self.assertRaises(AssistantError) as raised:
+            self.ask()
+        self.assertIn("désactivés", raised.exception.message)
+
+    def test_les_outils_s_executent_sur_le_cliche_pris_a_la_question(self):
+        request = self.assistant.prepare("Analyse octobre", [], None)
+        self.ledgers.load.side_effect = AssertionError("les outils ne doivent plus lire la base")
+        self.gateway.script = [calls(("resume_mensuel", {"mois": "2026-10"})), FINAL]
+        self.assertEqual(self.assistant.send(request).text, "En octobre : 400 Ar.")
+
+    def test_le_portefeuille_choisi_limite_les_outils(self):
+        self.ledgers.load.side_effect = lambda location: ledger(0) if location == "loc-banque" else Ledger(initial_balance=0)
+        self.gateway.script = [calls(("periode_disponible", {})), FINAL]
+        self.ask(wallet="Banque")
+        self.assertEqual(self.sent(1)["etapes"][0]["resultats"][0]["contenu"]["portefeuilles"], ["Banque"])
+
+    def test_les_libelles_ne_sortent_que_si_autorises(self):
+        args = {"debut": "2026-10-01", "fin": "2026-10-31"}
+        self.gateway.script = [calls(("transactions", args)), FINAL]
+        self.ask()
+        self.assertNotIn("libelle", json.dumps(self.sent(1)["etapes"]))
+        self.store.settings = AssistantSettings(URL, TOKEN, True, True)
+        self.gateway.script = [calls(("transactions", args)), FINAL]
+        self.ask()
+        self.assertIn('"libelle": "taxi"', json.dumps(self.sent(3)["etapes"]))
+
+    def test_une_erreur_au_milieu_de_la_boucle_remonte(self):
+        self.gateway.script = [calls(("periode_disponible", {})), AssistantError("quota", "Réessayez dans 9 s.", 9)]
+        with self.assertRaises(AssistantError) as raised:
+            self.ask()
+        self.assertEqual((raised.exception.code, raised.exception.retry_after), ("quota", 9))
+
+    def test_reglage_consultation(self):
+        self.assistant.save_settings(URL, TOKEN, False, False)
+        self.assertFalse(self.store.settings.use_tools)
+        self.assistant.save_settings(URL, TOKEN, False)
+        self.assertTrue(self.store.settings.use_tools)                              # activé par défaut
 
 
 if __name__ == "__main__":

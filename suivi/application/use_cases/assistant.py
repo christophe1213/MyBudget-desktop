@@ -6,14 +6,18 @@ from urllib.parse import urlsplit
 
 from ...domain.model.errors import DomainError
 from ...domain.services.assistant_digest import build_digest
+from ...domain.services.assistant_tools import TOOL_DECLARATIONS, describe_call, run_tool
 from ...domain.services.network import is_local_host
-from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, ChatTurn, ConnectionReport, Connectivity)
+from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, ChatTurn, ConnectionReport, Connectivity,
+                   ToolCall)
 from ..errors import AssistantError, StorageError
 from ..ports.inbound import ChatWithAssistant, ManageWallets
 from ..ports.outbound import AssistantGateway, AssistantSettingsStore, Clock, LedgerRepository
 
 MAX_QUESTION = 1000        # limites de l'API
 MAX_HISTORY, MAX_TURN = 10, 2000
+MAX_ROUNDS = 5             # tours d'outils au plus par question (l'API en impose aussi une limite : 3 par défaut)
+MAX_CALLS_PER_ROUND = 4    # limite de l'API
 
 NOT_CONFIGURED = "Renseignez d'abord l'adresse de l'assistant et le jeton dans les réglages."
 OFFLINE = ("Pas de connexion Internet. Vérifiez votre réseau (Wi-Fi ou données mobiles) puis réessayez : "
@@ -43,7 +47,7 @@ class AssistantUseCase(ChatWithAssistant):
     def settings(self) -> AssistantSettings:
         return self._store.load()
 
-    def save_settings(self, url: str, token: str, send_labels: bool) -> None:
+    def save_settings(self, url: str, token: str, send_labels: bool, use_tools: bool = True) -> None:
         url, token = url.strip().rstrip("/"), token.strip()
         if token.lower().startswith("bearer "):
             token = token[7:].strip()                      # on colle parfois « Bearer … » : le mot est ajouté par nous
@@ -56,7 +60,7 @@ class AssistantUseCase(ChatWithAssistant):
                                   "clair. (http:// n'est accepté que pour un assistant sur ce poste ou le réseau local.)")
         if any(c.isspace() for c in token):
             raise DomainError("Le jeton ne doit pas contenir d'espace ni de retour à la ligne.")
-        self._store.save(AssistantSettings(url, token, bool(send_labels)))
+        self._store.save(AssistantSettings(url, token, bool(send_labels), bool(use_tools)))
 
     # ---- poser une question --------------------------------------------------------------------------------------
     def prepare(self, question: str, history: Sequence[ChatTurn], wallet: Optional[str]) -> AssistantRequest:
@@ -74,7 +78,8 @@ class AssistantUseCase(ChatWithAssistant):
         digest = build_digest(ledgers, self._clock.today(), wallet, settings.send_labels)
         turns = [{"role": t.role, "contenu": t.text.strip()[:MAX_TURN]} for t in history if t.text.strip()]
         payload = {"question": question, "format": "texte", "historique": turns[-MAX_HISTORY:], "contexte": digest}
-        return AssistantRequest(settings.url, settings.token, payload)
+        return AssistantRequest(settings.url, settings.token, payload, tuple(ledgers), wallet, settings.send_labels,
+                                settings.use_tools)
 
     def send(self, request: AssistantRequest) -> AssistantAnswer:
         connectivity = self._gateway.probe(request.url)
@@ -82,7 +87,37 @@ class AssistantUseCase(ChatWithAssistant):
             raise AssistantError("offline", OFFLINE)
         if connectivity is Connectivity.API_UNREACHABLE:
             raise AssistantError("unreachable", unreachable_message(request.url))
-        return self._gateway.chat(request.url, request.token, request.payload)
+        return self._ask_with_tools(request)
+
+    def _ask_with_tools(self, request: AssistantRequest) -> AssistantAnswer:
+        """Pose la question ; tant que l'assistant demande des outils, les exécute EN LOCAL sur le cliché des portefeuilles
+        et lui renvoie les résultats (l'API est sans état : on lui renvoie la requête avec une étape de plus)."""
+        payload = dict(request.payload)
+        if request.use_tools:
+            payload["outils"] = TOOL_DECLARATIONS
+            payload["etapes"] = []
+        consulted: list[str] = []
+        for _round in range(MAX_ROUNDS + 1):
+            answer = self._gateway.chat(request.url, request.token, payload)
+            if not answer.calls:
+                return AssistantAnswer(answer.text, answer.suggestions, answer.model, answer.cached,
+                                       consulted=tuple(consulted))
+            if not request.use_tools:
+                raise AssistantError("server", "L'assistant a demandé des outils alors qu'ils sont désactivés.")
+            calls = answer.calls[:MAX_CALLS_PER_ROUND]
+            results = [self._run(call, request) for call in calls]
+            consulted += [describe_call(call.name, call.arguments) for call in calls]
+            payload["etapes"] = payload["etapes"] + [{"appels": [_call_payload(c) for c in calls], "resultats": results}]
+        raise AssistantError("server", "L'assistant n'a pas terminé sa réponse : trop d'étapes de consultation. "
+                                       "Reformulez votre question avec une période plus précise.")
+
+    @staticmethod
+    def _run(call: ToolCall, request: AssistantRequest) -> dict:
+        result = {"nom": call.name, "contenu": run_tool(call.name, call.arguments, request.snapshot, request.scope,
+                                                         request.send_labels)}
+        if call.id:
+            result["id"] = call.id
+        return result
 
     def check(self) -> ConnectionReport:
         settings = self._store.load()
@@ -116,3 +151,13 @@ class AssistantUseCase(ChatWithAssistant):
             except StorageError:
                 continue
         return loaded
+
+
+def _call_payload(call: ToolCall) -> dict:
+    """L'appel tel que l'API l'a demandé (id et signature recopiés à l'identique, sans champ vide)."""
+    payload = {"nom": call.name, "arguments": call.arguments}
+    if call.id:
+        payload["id"] = call.id
+    if call.signature:
+        payload["signature"] = call.signature
+    return payload

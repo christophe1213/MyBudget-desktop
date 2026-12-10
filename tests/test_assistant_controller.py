@@ -7,11 +7,11 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from suivi.adapters.driving.gui.contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR,
-                                                     MESSAGE_INFO, MESSAGE_USER, STATUS_ERROR, STATUS_NEUTRAL,
-                                                     STATUS_OK, STATUS_WARNING)
+                                                     MESSAGE_INFO, MESSAGE_TOOLS, MESSAGE_USER, STATUS_ERROR,
+                                                     STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
 from suivi.adapters.driving.gui.contract.interfaces import AssistantView
 from suivi.adapters.driving.gui.controllers.assistant import QUICK_QUESTIONS, WELCOME
-from suivi.application.dto import AssistantAnswer, AssistantHealth, AssistantSettings, Connectivity
+from suivi.application.dto import AssistantAnswer, AssistantHealth, AssistantSettings, Connectivity, ToolCall
 from suivi.application.errors import AssistantError, StorageError
 from suivi.bootstrap import build_application
 from suivi.domain.model.wallet import WalletCatalog, WalletRef
@@ -47,7 +47,7 @@ def build(settings: AssistantSettings):
     view.run_in_background.side_effect = run_now
     view.get_scope.return_value = ASSISTANT_ALL_WALLETS
     view.get_question.return_value = ""
-    view.get_settings.return_value = (settings.url, settings.token, settings.send_labels)
+    view.get_settings.return_value = (settings.url, settings.token, settings.send_labels, settings.use_tools)
     return ports, ui, view, build_application(ui, ports, "/export")
 
 
@@ -74,7 +74,7 @@ class AssistantFlowTest(unittest.TestCase):
     def test_au_demarrage(self):
         ports, _ui, view, app = build(AssistantSettings(URL, TOKEN, False))
         app.start()
-        view.show_settings.assert_called_once_with(URL, TOKEN, False)
+        view.show_settings.assert_called_once_with(URL, TOKEN, False, True)
         view.show_quick_questions.assert_called_once_with(QUICK_QUESTIONS)
         view.show_scopes.assert_called_with([ASSISTANT_ALL_WALLETS, "Principal", "Espèces"])
         self.assertEqual([(c.args[0], c.args[1]) for c in view.add_message.call_args_list], [(MESSAGE_INFO, WELCOME)])
@@ -103,6 +103,42 @@ class AssistantFlowTest(unittest.TestCase):
         self.view.show_suggestions.assert_called_with(("Et le mois dernier ?",))
         self.assertEqual(self.last_status(), ("Connecté.", STATUS_OK))
         self.assertEqual(self.gateway.probes, [URL])
+
+    # ---- consultation de l'historique par outils ---------------------------------------------------------------
+    def asks_for(self, *calls):
+        return AssistantAnswer("", (), "gemini-test", False, tuple(ToolCall(*c) for c in calls))
+
+    def test_les_donnees_consultees_sont_montrees_avant_la_reponse(self):
+        self.gateway.script = [self.asks_for(("resume_mensuel", {"mois": "2026-05"}, "c1", "c2ln"),
+                                             ("periode_disponible", {})),
+                               AssistantAnswer("En mai : 120 000 Ar.", ("Et juin ?",), "gemini-test", False)]
+        self.ask("Analyse mes dépenses de mai")
+        self.assertEqual(self.messages(), [
+            (MESSAGE_USER, "Analyse mes dépenses de mai"),
+            (MESSAGE_TOOLS, "Données consultées : résumé de 2026-05 · période des données disponibles"),
+            (MESSAGE_ASSISTANT, "En mai : 120 000 Ar.")])
+        self.view.show_suggestions.assert_called_with(("Et juin ?",))
+        self.assertEqual(self.last_status(), ("Connecté.", STATUS_OK))
+        self.assertEqual(len(self.gateway.chats), 2)
+        ChatRequest.model_validate(self.gateway.chats[1][2])                          # accepté par l'API
+
+    def test_rien_de_consulte_pas_de_ligne_supplementaire(self):
+        self.ask()
+        self.assertNotIn(MESSAGE_TOOLS, [m[0] for m in self.messages()])
+
+    def test_les_donnees_consultees_ne_sont_pas_dans_l_historique(self):
+        self.gateway.script = [self.asks_for(("periode_disponible", {})), AssistantAnswer("Réponse", (), "g", False)]
+        self.ask("Première ?")
+        self.ask("Seconde ?")
+        history = self.gateway.chats[-1][2]["historique"]
+        self.assertEqual(history, [{"role": "user", "contenu": "Première ?"}, {"role": "assistant", "contenu": "Réponse"}])
+
+    def test_boucle_interrompue_par_une_erreur(self):
+        self.gateway.script = [self.asks_for(("periode_disponible", {})), AssistantError("quota", "Réessayez dans 9 s.", 9)]
+        self.ask()
+        self.assertEqual(self.messages()[-1], (MESSAGE_ERROR, "Réessayez dans 9 s."))
+        self.assertNotIn(MESSAGE_TOOLS, [m[0] for m in self.messages()])
+        self.assertEqual(self.view.set_busy.call_args_list[-1].args[0], False)
 
     def test_la_requete_est_conforme_a_l_api(self):
         self.ask()
@@ -238,15 +274,15 @@ class AssistantFlowTest(unittest.TestCase):
 
     # ---- réglages et test de connexion ------------------------------------------------------------------------
     def test_enregistrer_les_reglages(self):
-        self.view.get_settings.return_value = (" https://autre.example.com/ ", "Bearer nouveau-jeton-1234567890", True)
+        self.view.get_settings.return_value = (" https://autre.example.com/ ", "Bearer nouveau-jeton-1234567890", True, False)
         self.page.on_save_settings()
         self.assertEqual(self.ports.assistant_settings.settings,
-                         AssistantSettings("https://autre.example.com", "nouveau-jeton-1234567890", True))
-        self.view.show_settings.assert_called_with("https://autre.example.com", "nouveau-jeton-1234567890", True)
+                         AssistantSettings("https://autre.example.com", "nouveau-jeton-1234567890", True, False))
+        self.view.show_settings.assert_called_with("https://autre.example.com", "nouveau-jeton-1234567890", True, False)
         self.ui.dialogs.info.assert_called_once()
 
     def test_reglages_refuses(self):
-        self.view.get_settings.return_value = ("http://assistant.example.com", TOKEN, False)
+        self.view.get_settings.return_value = ("http://assistant.example.com", TOKEN, False, True)
         self.page.on_save_settings()
         self.ui.dialogs.warning.assert_called_once()
         self.assertEqual(self.ports.assistant_settings.settings.url, URL)          # rien n'a changé
@@ -287,10 +323,11 @@ class AssistantRealViewTest(unittest.TestCase):
             view = ui.assistant
             self.assertIsInstance(view, AssistantView)
             # réglages : la saisie est relue telle quelle, puis enregistrée dans assistant.json
-            view.show_settings("https://a.example.com", "jeton-1234567890123", True)
-            self.assertEqual(view.get_settings(), ("https://a.example.com", "jeton-1234567890123", True))
+            view.show_settings("https://a.example.com", "jeton-1234567890123", True, False)
+            self.assertEqual(view.get_settings(), ("https://a.example.com", "jeton-1234567890123", True, False))
             view._listener.on_save_settings()
-            self.assertEqual(ports.assistant_settings.load(), AssistantSettings("https://a.example.com", "jeton-1234567890123", True))
+            self.assertEqual(ports.assistant_settings.load(),
+                             AssistantSettings("https://a.example.com", "jeton-1234567890123", True, False))
             # périmètre : « Tous » d'abord ; le choix est conservé tant que le portefeuille existe
             view.show_scopes([ASSISTANT_ALL_WALLETS, "Principal"])
             view._scope.set("Principal")

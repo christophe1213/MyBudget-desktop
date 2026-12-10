@@ -10,8 +10,8 @@ from __future__ import annotations
 from .....application.dto import AssistantAnswer, ChatTurn, Connectivity, ConnectionReport
 from .....application.errors import AssistantError, StorageError
 from .....application.ports.inbound import ChatWithAssistant, EventSource, ManageWallets
-from ..contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO, MESSAGE_USER,
-                            STATUS_ERROR, STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
+from ..contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO, MESSAGE_TOOLS,
+                            MESSAGE_USER, STATUS_ERROR, STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
 from ..contract.interfaces import AssistantListener, AssistantView, Dialogs
 from .base import Controller
 
@@ -44,7 +44,7 @@ class AssistantController(Controller, AssistantListener):
     def refresh(self) -> None:
         if not self._settings_shown:             # ne pas écraser une saisie en cours quand les données changent
             settings = self._assistant.settings()
-            self._view.show_settings(settings.url, settings.token, settings.send_labels)
+            self._view.show_settings(settings.url, settings.token, settings.send_labels, settings.use_tools)
             self._view.show_quick_questions(QUICK_QUESTIONS)
             self._show_not_checked(settings.url, settings.token)
             self._view.add_message(MESSAGE_INFO, WELCOME)
@@ -95,6 +95,8 @@ class AssistantController(Controller, AssistantListener):
     def _answered(self, question: str, answer: AssistantAnswer) -> None:
         self._busy = False
         self._view.set_busy(False)
+        if answer.consulted:                     # ce que l'assistant est allé chercher dans vos données, en clair
+            self._view.add_message(MESSAGE_TOOLS, "Données consultées : " + " · ".join(answer.consulted))
         meta = f"{answer.model} · " if answer.model else ""
         self._view.add_message(MESSAGE_ASSISTANT, answer.text, meta + ("depuis le cache" if answer.cached else "réponse de l'assistant"))
         self._history += [ChatTurn("user", question), ChatTurn("assistant", answer.text)]
@@ -126,11 +128,11 @@ class AssistantController(Controller, AssistantListener):
 
     # ---- réglages et test de connexion -----------------------------------------------------------------------
     def on_save_settings(self) -> None:
-        url, token, send_labels = self._view.get_settings()
+        url, token, send_labels, use_tools = self._view.get_settings()
         with self.guard("Réglages de l'assistant"):
-            self._assistant.save_settings(url, token, send_labels)
+            self._assistant.save_settings(url, token, send_labels, use_tools)
             saved = self._assistant.settings()                    # l'adresse et le jeton sont nettoyés à l'enregistrement
-            self._view.show_settings(saved.url, saved.token, saved.send_labels)
+            self._view.show_settings(saved.url, saved.token, saved.send_labels, saved.use_tools)
             self._show_not_checked(saved.url, saved.token)
             self._dialogs.info("Assistant", "Réglages enregistrés.")
 

@@ -18,7 +18,7 @@ import urllib.request
 from typing import Callable, Optional, Sequence
 from urllib.parse import urlsplit
 
-from ...application.dto import AssistantAnswer, AssistantHealth, Connectivity
+from ...application.dto import AssistantAnswer, AssistantHealth, Connectivity, ToolCall
 from ...application.errors import AssistantError
 from ...application.ports.outbound import AssistantGateway
 from ...domain.services.network import is_local_host
@@ -81,11 +81,28 @@ class HttpAssistantGateway(AssistantGateway):
 
     def chat(self, url: str, token: str, payload: dict) -> AssistantAnswer:
         data = self._call(url, "/chat", token, payload, self._chat_timeout)
+        calls = self._tool_calls(data.get("appels_outils"))
+        if calls:                                  # l'assistant demande des outils : pas encore de réponse
+            return AssistantAnswer("", (), str(data.get("modele", "")), bool(data.get("en_cache")), calls)
         reply = data.get("reponse")
         if not isinstance(reply, str) or not reply.strip():
             raise AssistantError("server", "Réponse inattendue de l'assistant (elle est vide ou illisible).")
         suggestions = tuple(s.strip() for s in data.get("suggestions") or () if isinstance(s, str) and s.strip())[:3]
         return AssistantAnswer(reply.strip(), suggestions, str(data.get("modele", "")), bool(data.get("en_cache")))
+
+    @staticmethod
+    def _tool_calls(raw: object) -> tuple:
+        """Les appels d'outils demandés ; les entrées mal formées sont ignorées. `id` et `signature` sont gardés tels
+        quels : il faudra les renvoyer à l'identique."""
+        if not isinstance(raw, list):
+            return ()
+        calls = []
+        for item in raw:
+            if isinstance(item, dict) and isinstance(item.get("nom"), str) and item["nom"]:
+                text = lambda key: item[key] if isinstance(item.get(key), str) and item[key] else None  # noqa: E731
+                calls.append(ToolCall(item["nom"], item["arguments"] if isinstance(item.get("arguments"), dict) else {},
+                                      text("id"), text("signature")))
+        return tuple(calls)
 
     def _call(self, url: str, path: str, token: Optional[str], payload: Optional[dict], timeout: float) -> dict:
         headers = {"Accept": "application/json"}

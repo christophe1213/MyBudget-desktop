@@ -200,4 +200,5 @@ class TransferForm:
 # ---- assistant ------------------------------------------------------------------------------------------------
 ASSISTANT_ALL_WALLETS = "Tous les portefeuilles"
 MESSAGE_USER, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO = "user", "assistant", "error", "info"
+MESSAGE_TOOLS = "tools"      # « Données consultées : résumé de 2026-05 » : ce que l'assistant est allé chercher
 STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING, STATUS_ERROR = "neutral", "ok", "warning", "error"

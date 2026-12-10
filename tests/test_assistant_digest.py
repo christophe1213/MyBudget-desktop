@@ -20,7 +20,7 @@ def caisse() -> Ledger:
     add(D(2026, 10, 3), "Transport", Kind.EXPENSE, "taxi octobre", 5000)
     add(D(2026, 11, 8), "Transport", Kind.EXPENSE, "taxi novembre", 7000)
     add(D(2026, 11, 8), "Nourriture", Kind.EXPENSE, "riz", 3000)
-    add(D(2026, 9, 20), "Transport", Kind.EXPENSE, "trop ancien", 999)            # hors des 3 mois
+    add(D(2025, 11, 20), "Transport", Kind.EXPENSE, "trop ancien", 999)           # hors des 12 mois
     add(D(2026, 12, 1), "Transport", Kind.EXPENSE, "taxi-be", 8000)
     add(D(2026, 12, 1), "Nourriture", Kind.DEPOSIT, "paie", 90000)
     add(D(2026, 12, 2), "Nourriture", Kind.EXPENSE, TRANSFER_OUT_PREFIX + "Banque", 20000)
@@ -90,13 +90,22 @@ class DigestTest(unittest.TestCase):
         self.assertEqual(len(budgets), 2)                                                 # Loisirs n'a pas de budget
         self.assertEqual(self.digest()["budgets"][0]["categorie"], "Transport")           # le plus serré d'abord
 
-    def test_depenses_des_trois_derniers_mois_sans_transferts_ni_frais(self):
+    def test_depenses_des_douze_derniers_mois_sans_transferts_ni_frais(self):
         spent = {(e["mois"], e["categorie"]): e["montant"] for e in self.digest()["depenses_par_categorie"]}
         self.assertEqual(spent, {("2026-10", "Transport"): 5000, ("2026-11", "Transport"): 7000,
                                  ("2026-11", "Nourriture"): 3000, ("2026-12", "Transport"): 8000,
                                  ("2026-12", "Nourriture"): 4000})
         months = [e["mois"] for e in self.digest()["depenses_par_categorie"]]
         self.assertEqual(months, sorted(months))
+
+    def test_fenetre_de_douze_mois(self):
+        ledger = Ledger(initial_balance=0, categories=["X"], budgets={})
+        for day in (D(2025, 11, 30), D(2025, 12, 31), D(2026, 1, 1), D(2026, 7, 14)):
+            ledger.add_transaction(day, "X", Kind.EXPENSE, "a", 10)
+        months = [e["mois"] for e in build_digest([("W", ledger)], D(2026, 12, 3))["depenses_par_categorie"]]
+        self.assertEqual(months, ["2026-01", "2026-07"])                      # décembre 2025 est déjà hors de la fenêtre
+        months = [e["mois"] for e in build_digest([("W", ledger)], D(2026, 11, 3))["depenses_par_categorie"]]
+        self.assertEqual(months, ["2025-12", "2026-01", "2026-07"])
 
     def test_frais_de_transfert_du_mois(self):
         self.assertEqual(self.digest()["frais_transfert_total"], 500)
