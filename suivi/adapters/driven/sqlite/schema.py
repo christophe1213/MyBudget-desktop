@@ -7,6 +7,8 @@ V4 : mémoire des libellés et montants saisis (autocomplétion) : propre à la 
      `transaction` n'est pas touchée.
 V5 : appareils de synchronisation reconnus (nom, dernière adresse IP, dernières synchronisations) : propre à la
      version desktop ; distincte de `sync_device` (liée à `app_user`, inutilisée sur le poste).
+V6 : conversations avec l'assistant (`assistant_conversation`, `assistant_message`) : propre à la version desktop.
+     Le jeton et les options de l'assistant sont des réglages ordinaires (`app_setting`, clés `assistant_*`).
 
 Les valeurs par défaut `UUID` (identifiant aléatoire au format UUID v4) et `NOW` (date ISO 8601 UTC) sont des
 expressions SQLite : elles servent aux lignes insérées sans identifiant ni date.
@@ -128,7 +130,27 @@ CREATE TABLE known_device (
 );
 """
 
-MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5)
+SCHEMA_V6 = """
+CREATE TABLE assistant_conversation (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  title      TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  created_at TEXT NOT NULL DEFAULT ({NOW}),
+  updated_at TEXT NOT NULL DEFAULT ({NOW})
+);
+CREATE INDEX ix_assistant_conversation_updated ON assistant_conversation (updated_at DESC, id DESC);
+
+CREATE TABLE assistant_message (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL REFERENCES assistant_conversation (id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('user', 'assistant', 'tools')),
+  text            TEXT NOT NULL,
+  meta            TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL DEFAULT ({NOW})
+);
+CREATE INDEX ix_assistant_message_conversation ON assistant_message (conversation_id, id);
+""".format(NOW=NOW)
+
+MIGRATIONS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6)
 
 
 def migrate(connection: sqlite3.Connection) -> None:

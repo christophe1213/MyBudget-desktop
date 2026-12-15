@@ -18,9 +18,10 @@ from ...domain.services.dashboard import BudgetShares, FlowSeries
 from ...domain.services.reports import Report
 from ...domain.services.spending import SpendingAnalysis, SpendingStats
 from ...domain.services.transaction_ops import BalanceCheck, BasketLine, Operation, TransferLine
-from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, CategoryInfo, ChatTurn, ConnectionReport,
-                   ImportPreview, KnownDevice, LabelSuggestion, PageSummary, PendingLine, Registration, SyncExport,
-                   SyncPreview, SyncReport, UserInfo, WalletImportPreview, WalletSummary)
+from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, CategoryInfo, ChatTurn, Connectivity,
+                   ConversationSummary, ImportPreview, KnownDevice, LabelSuggestion, PageSummary, PendingLine,
+                   Registration, StoredMessage, SyncExport, SyncPreview, SyncReport, UserInfo, WalletImportPreview,
+                   WalletSummary)
 
 
 class EventSource(ABC):
@@ -471,24 +472,55 @@ class ManageDevices(ABC):
 class ChatWithAssistant(ABC):
     """L'assistant budget : questions en langage naturel sur les portefeuilles, via l'API de l'assistant."""
 
+    @property
     @abstractmethod
-    def settings(self) -> AssistantSettings: ...
+    def url_variable(self) -> str:
+        """Nom de la variable d'environnement qui porte l'adresse de l'API."""
 
     @abstractmethod
-    def save_settings(self, url: str, token: str, send_labels: bool, use_tools: bool = True) -> None:
-        """DomainError si l'adresse est invalide, ou en http:// hors réseau local (les données doivent être chiffrées)."""
+    def settings(self) -> AssistantSettings:
+        """Adresse (variable d'environnement, vide si absente), jeton et options (base de données)."""
+
+    @abstractmethod
+    def save_settings(self, token: str, send_labels: bool, use_tools: bool = True) -> None:
+        """Enregistre le jeton et les options. DomainError si le jeton contient des espaces. L'adresse n'est pas un
+        réglage : elle vient de l'environnement."""
 
     @abstractmethod
     def prepare(self, question: str, history: Sequence[ChatTurn], wallet: Optional[str]) -> AssistantRequest:
         """Valide la question et construit le digest des portefeuilles (`wallet` : un seul, ou None = tous). Rapide, à
         faire dans le thread de l'interface. DomainError si la question est vide ou trop longue ; AssistantError
-        (not_configured) si l'adresse ou le jeton manquent."""
+        (not_configured) si le jeton manque, (config) si l'adresse manque ou n'est pas acceptable (http:// hors
+        réseau local)."""
 
     @abstractmethod
     def send(self, request: AssistantRequest) -> AssistantAnswer:
-        """Vérifie la connexion puis interroge l'assistant. Bloquant : à faire hors du thread de l'interface. Lève
-        AssistantError (hors ligne, injoignable, jeton refusé, quota, délai dépassé…)."""
+        """Interroge l'assistant. Bloquant : à faire hors du thread de l'interface. Lève AssistantError (hors ligne,
+        injoignable, jeton refusé, quota, délai dépassé…)."""
 
     @abstractmethod
-    def check(self) -> ConnectionReport:
-        """Teste la connexion et l'état de l'assistant (bloquant)."""
+    def config_problem(self) -> str:
+        """Ce qui empêche d'interroger l'assistant côté déploiement (adresse absente ou refusée), en une phrase ; une
+        chaîne vide si l'adresse est utilisable."""
+
+    @abstractmethod
+    def connectivity(self) -> Connectivity:
+        """L'assistant est-il joignable ? Bloquant (au plus quelques secondes) : à faire hors du thread de l'interface.
+        Ne lève jamais d'exception."""
+
+    # ---- conversations enregistrées ---------------------------------------------------------------------
+    @abstractmethod
+    def conversations(self) -> list[ConversationSummary]:
+        """Les conversations enregistrées, la plus récente d'abord. Lève StorageError."""
+
+    @abstractmethod
+    def open_conversation(self, conversation_id: int) -> list[StoredMessage]:
+        """Les messages d'une conversation enregistrée, dans l'ordre. Lève StorageError."""
+
+    @abstractmethod
+    def record_exchange(self, conversation_id: Optional[int], question: str, answer: AssistantAnswer) -> int:
+        """Enregistre une question et sa réponse (et les données consultées) ; crée la conversation si
+        `conversation_id` est None. Retourne son identifiant. Lève StorageError."""
+
+    @abstractmethod
+    def delete_conversation(self, conversation_id: int) -> None: ...

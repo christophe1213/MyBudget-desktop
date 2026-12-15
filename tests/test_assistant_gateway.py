@@ -128,13 +128,6 @@ class GatewayTest(unittest.TestCase):
                          "Café à 2 000 Ar")
         self.assertEqual(StubApi.seen[0][3]["question"], "Combien pour le café ?")
 
-    def test_health(self):
-        self.respond(200, {"statut": "ok", "modele": "gemini-3", "gemini_configure": True, "jetons_configures": False})
-        health = self.gateway.health(self.url)
-        self.assertEqual((health.model, health.gemini_configured, health.tokens_configured), ("gemini-3", True, False))
-        self.assertEqual(StubApi.seen[0][:2], ("GET", "/health"))
-        self.assertNotIn("Authorization", StubApi.seen[0][2])                              # /health n'a pas besoin du jeton
-
     # ---- erreurs de l'API -----------------------------------------------------------------------------------
     def test_jeton_refuse(self):
         for code in (401, 403):

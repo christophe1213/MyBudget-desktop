@@ -12,10 +12,14 @@ from .excel.ledger_files import ExcelLedgerFiles
 from .excel.locations import FileLocationPolicy
 from .excel.repository import ExcelLedgerRepository
 from .assistant_settings import JsonFileAssistantSettings
+from .env_endpoint import EnvAssistantEndpoint
 from .excel.report_exporter import ExcelReportExporter
 from .http_assistant import HttpAssistantGateway
+from .memory_conversations import InMemoryConversationStore
 from .memory_devices import InMemoryDeviceRegistry
 from .memory_labels import InMemoryLabelSuggestions
+from .sqlite.assistant_settings import SqliteAssistantSettings
+from .sqlite.conversations import SqliteConversationStore
 from .sqlite.journal import SqliteSyncJournal
 from .sqlite.devices import SqliteDeviceRegistry
 from .sqlite.labels import SqliteLabelSuggestions
@@ -39,7 +43,8 @@ def excel_ports(data_dir: str) -> DrivenPorts:
         opener=SystemFileOpener(), clock=SystemClock(),
         labels=InMemoryLabelSuggestions(),      # sans base : les libellés et les appareils ne survivent pas à la session
         devices=InMemoryDeviceRegistry(),
-        assistant_settings=JsonFileAssistantSettings(data_dir), assistant=HttpAssistantGateway())
+        assistant_settings=JsonFileAssistantSettings(data_dir), assistant=HttpAssistantGateway(),
+        assistant_endpoint=EnvAssistantEndpoint(), conversations=InMemoryConversationStore())
 
 
 def sqlite_ports(data_dir: str) -> DrivenPorts:
@@ -52,7 +57,9 @@ def sqlite_ports(data_dir: str) -> DrivenPorts:
         importer=ExcelTransactionImporter(), exporter=ExcelReportExporter(), files=ExcelLedgerFiles(),
         opener=SystemFileOpener(), clock=SystemClock(), labels=SqliteLabelSuggestions(database),
         devices=SqliteDeviceRegistry(database),
-        assistant_settings=JsonFileAssistantSettings(data_dir), assistant=HttpAssistantGateway())
+        assistant_settings=SqliteAssistantSettings(database, legacy=JsonFileAssistantSettings(data_dir)),
+        assistant=HttpAssistantGateway(), assistant_endpoint=EnvAssistantEndpoint(),
+        conversations=SqliteConversationStore(database))
 
 
 def sqlite_journal(data_dir: str) -> SyncJournal:

@@ -13,7 +13,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Callable, Optional, Sequence
 
-from .dto import (AuthForm, AuthMode, ChartData, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
+from .dto import (AuthForm, AuthMode, ChartData, ConversationEntry, CoverItem, DepositForm, ExpenseForm, FieldSpec, FlowChartData,
                   DeviceRow, LabelEntry,
                   PageFilter, PieData, QuickEntryForm, Row, Tab, TableSection, TransactionForm, TransferForm)
 
@@ -825,24 +825,61 @@ class AssistantListener(ABC):
     def on_new_conversation(self) -> None: ...
 
     @abstractmethod
-    def on_save_settings(self) -> None: ...
+    def on_open_conversation(self, conversation_id: int) -> None:
+        """Rouvrir une conversation enregistrée (elle reprend où elle s'était arrêtée)."""
 
     @abstractmethod
-    def on_check_connection(self) -> None: ...
+    def on_delete_conversation(self, conversation_id: int) -> None: ...
+
+    @abstractmethod
+    def on_save_token(self) -> None:
+        """Enregistrer le jeton saisi dans l'écran d'accueil (avant la première conversation)."""
+
+    @abstractmethod
+    def on_save_settings(self) -> None:
+        """Enregistrer le jeton et les options du panneau « Réglages »."""
+
+    @abstractmethod
+    def on_refresh_connection(self) -> None:
+        """Bouton « Actualiser » du bandeau « Pas de connexion »."""
 
 
 class AssistantView(ABC):
-    """Page « Assistant » : une conversation, des exemples de questions et les réglages de la connexion."""
+    """Page « Assistant » : liste des conversations, une conversation, des exemples de questions, les réglages
+    (jeton, options), l'écran de saisie du jeton et le bandeau « Pas de connexion »."""
 
     @abstractmethod
     def set_listener(self, listener: AssistantListener) -> None: ...
 
     @abstractmethod
-    def show_settings(self, url: str, token: str, send_labels: bool, use_tools: bool) -> None: ...
+    def show_settings(self, url: str, token: str, send_labels: bool, use_tools: bool) -> None:
+        """Remplit le panneau des réglages. `url` (adresse de l'API, venue de l'environnement) n'est qu'affichée."""
 
     @abstractmethod
-    def get_settings(self) -> tuple[str, str, bool, bool]:
-        """(adresse, jeton, envoyer les libellés ?, autoriser la consultation de l'historique ?) tels que saisis."""
+    def get_settings(self) -> tuple[str, bool, bool]:
+        """(jeton, envoyer les libellés ?, autoriser la consultation de l'historique ?) tels que saisis."""
+
+    @abstractmethod
+    def show_token_prompt(self, visible: bool, notice: str = "") -> None:
+        """Écran de saisie du jeton, à la place de la conversation tant qu'aucun jeton n'est enregistré.
+        `notice` : un avertissement à y afficher (par exemple : adresse de l'API non définie)."""
+
+    @abstractmethod
+    def get_token_input(self) -> str:
+        """Le jeton tel que saisi dans l'écran d'accueil."""
+
+    @abstractmethod
+    def show_connection(self, state: str, message: str = "") -> None:
+        """État de la connexion (state : CONNECTION_CHECKING / ONLINE / OFFLINE). Hors ligne : un bandeau « Pas de
+        connexion » avec le bouton « Actualiser » et la saisie de questions désactivée."""
+
+    @abstractmethod
+    def call_later(self, delay_ms: int, callback: Callable[[], None]) -> None:
+        """Appelle `callback` dans le fil de l'interface après `delay_ms` (reconnexion automatique)."""
+
+    @abstractmethod
+    def show_conversations(self, entries: Sequence[ConversationEntry], active_id: Optional[int]) -> None:
+        """La liste des conversations enregistrées ; `active_id` : celle qui est ouverte (None : une nouvelle)."""
 
     @abstractmethod
     def show_scopes(self, names: Sequence[str]) -> None:
@@ -866,6 +903,10 @@ class AssistantView(ABC):
     def clear_question(self) -> None: ...
 
     @abstractmethod
+    def set_question(self, text: str) -> None:
+        """Remet une question dans le champ (par exemple quand elle n'a pas pu partir faute de connexion)."""
+
+    @abstractmethod
     def add_message(self, kind: str, text: str, meta: str = "") -> None:
         """Ajoute une bulle à la conversation (kind : MESSAGE_USER / ASSISTANT / ERROR / INFO / TOOLS)."""
 
@@ -875,10 +916,6 @@ class AssistantView(ABC):
     @abstractmethod
     def set_busy(self, busy: bool) -> None:
         """Une réponse est attendue : on le montre et on empêche d'envoyer une autre question en même temps."""
-
-    @abstractmethod
-    def show_status(self, text: str, level: str) -> None:
-        """État de la connexion (level : STATUS_NEUTRAL / OK / WARNING / ERROR)."""
 
     @abstractmethod
     def run_in_background(self, work: Callable[[], object], on_done: Callable[[object], None],

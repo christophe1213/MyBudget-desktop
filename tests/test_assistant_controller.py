@@ -6,12 +6,12 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from suivi.adapters.driving.gui.contract.dto import (ASSISTANT_ALL_WALLETS, MESSAGE_ASSISTANT, MESSAGE_ERROR,
-                                                     MESSAGE_INFO, MESSAGE_TOOLS, MESSAGE_USER, STATUS_ERROR,
-                                                     STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING)
+from suivi.adapters.driving.gui.contract.dto import (ASSISTANT_ALL_WALLETS, CONNECTION_CHECKING, CONNECTION_OFFLINE,
+                                                     CONNECTION_ONLINE, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO,
+                                                     MESSAGE_TOOLS, MESSAGE_USER, ConversationEntry)
 from suivi.adapters.driving.gui.contract.interfaces import AssistantView
-from suivi.adapters.driving.gui.controllers.assistant import QUICK_QUESTIONS, WELCOME
-from suivi.application.dto import AssistantAnswer, AssistantHealth, AssistantSettings, Connectivity, ToolCall
+from suivi.adapters.driving.gui.controllers.assistant import QUICK_QUESTIONS, RETRY_MS, WELCOME
+from suivi.application.dto import AssistantAnswer, AssistantSettings, Connectivity, ToolCall
 from suivi.application.errors import AssistantError, StorageError
 from suivi.bootstrap import build_application
 from suivi.domain.model.wallet import WalletCatalog, WalletRef
@@ -23,6 +23,7 @@ from tests.test_tk_views_smoke import INTERFACES, fake_gui_modules, forget_gui_m
 from tests.test_transactions_page_flow import especes, principal
 
 URL, TOKEN = "https://assistant.example.com", "jeton-de-test-1234567890"
+SHOWN_URL = URL + "   (variable MYBUDGET_ASSISTANT_URL)"
 
 
 def run_now(work, on_done, on_error):
@@ -47,13 +48,13 @@ def build(settings: AssistantSettings):
     view.run_in_background.side_effect = run_now
     view.get_scope.return_value = ASSISTANT_ALL_WALLETS
     view.get_question.return_value = ""
-    view.get_settings.return_value = (settings.url, settings.token, settings.send_labels, settings.use_tools)
+    view.get_settings.return_value = (settings.token, settings.send_labels, settings.use_tools)
     return ports, ui, view, build_application(ui, ports, "/export")
 
 
 class AssistantFlowTest(unittest.TestCase):
     def setUp(self):
-        self.ports, self.ui, self.view, self.app = build(AssistantSettings(URL, TOKEN, False))
+        self.ports, self.ui, self.view, self.app = build(AssistantSettings("", TOKEN, False))
         self.gateway = self.ports.assistant
         self.app.start()
         self.page = self.view.set_listener.call_args[0][0]
@@ -67,25 +68,36 @@ class AssistantFlowTest(unittest.TestCase):
     def messages(self):
         return [(c.args[0], c.args[1]) for c in self.view.add_message.call_args_list]
 
-    def last_status(self):
-        return self.view.show_status.call_args[0]
+    def connections(self):
+        return [c.args for c in self.view.show_connection.call_args_list]
 
     # ---- affichage initial ---------------------------------------------------------------------------------
     def test_au_demarrage(self):
-        ports, _ui, view, app = build(AssistantSettings(URL, TOKEN, False))
+        ports, _ui, view, app = build(AssistantSettings("", TOKEN, False))
         app.start()
-        view.show_settings.assert_called_once_with(URL, TOKEN, False, True)
+        view.show_settings.assert_called_once_with(SHOWN_URL, TOKEN, False, True)
         view.show_quick_questions.assert_called_once_with(QUICK_QUESTIONS)
         view.show_scopes.assert_called_with([ASSISTANT_ALL_WALLETS, "Principal", "Espèces"])
+        view.show_token_prompt.assert_called_once_with(False, "")             # un jeton existe : pas d'écran d'accueil
         self.assertEqual([(c.args[0], c.args[1]) for c in view.add_message.call_args_list], [(MESSAGE_INFO, WELCOME)])
-        self.assertEqual(view.show_status.call_args[0][1], STATUS_NEUTRAL)
-        self.assertEqual(ports.assistant.probes, [])        # aucun accès réseau tant qu'on ne pose pas de question
+        view.show_conversations.assert_called_with([], None)
+        self.assertEqual([c.args for c in view.show_connection.call_args_list], [(CONNECTION_ONLINE,)])
+        self.assertEqual(ports.assistant.probes, [URL])                       # une seule vérification, au démarrage
 
-    def test_non_configure_au_demarrage(self):
+    def test_sans_jeton_l_ecran_de_saisie_s_ouvre(self):
         _ports, _ui, view, app = build(AssistantSettings())
         app.start()
-        self.assertEqual(view.show_status.call_args[0][1], STATUS_WARNING)
-        self.assertIn("non configuré", view.show_status.call_args[0][0])
+        view.show_token_prompt.assert_called_once_with(True, "")
+
+    def test_adresse_absente_avertie_sans_sonder_ni_reessayer(self):
+        ports, _ui, view, app = build(AssistantSettings())
+        ports.assistant_endpoint.address = ""
+        app.start()
+        notice = view.show_token_prompt.call_args[0][1]
+        self.assertIn("MYBUDGET_ASSISTANT_URL", notice)
+        self.assertEqual(view.show_connection.call_args[0][0], CONNECTION_OFFLINE)
+        view.call_later.assert_not_called()
+        self.assertEqual(ports.assistant.probes, [])
 
     def test_un_rafraichissement_n_ecrase_pas_les_reglages_en_cours_de_saisie(self):
         self.view.show_settings.reset_mock()
@@ -101,8 +113,7 @@ class AssistantFlowTest(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.view.set_busy.call_args_list], [True, False])
         self.view.clear_question.assert_called_once()
         self.view.show_suggestions.assert_called_with(("Et le mois dernier ?",))
-        self.assertEqual(self.last_status(), ("Connecté.", STATUS_OK))
-        self.assertEqual(self.gateway.probes, [URL])
+        self.assertEqual(self.gateway.probes, [URL])                               # celle du démarrage, rien de plus
 
     # ---- consultation de l'historique par outils ---------------------------------------------------------------
     def asks_for(self, *calls):
@@ -118,7 +129,6 @@ class AssistantFlowTest(unittest.TestCase):
             (MESSAGE_TOOLS, "Données consultées : résumé de 2026-05 · période des données disponibles"),
             (MESSAGE_ASSISTANT, "En mai : 120 000 Ar.")])
         self.view.show_suggestions.assert_called_with(("Et juin ?",))
-        self.assertEqual(self.last_status(), ("Connecté.", STATUS_OK))
         self.assertEqual(len(self.gateway.chats), 2)
         ChatRequest.model_validate(self.gateway.chats[1][2])                          # accepté par l'API
 
@@ -189,38 +199,71 @@ class AssistantFlowTest(unittest.TestCase):
     # ---- échecs : chacun a son explication -----------------------------------------------------------------
     def failed(self, question="Une question ?"):
         self.ask(question)
-        return self.messages()[-1], self.last_status()
+        return self.messages()[-1]
 
-    def test_hors_ligne(self):
-        self.gateway.connectivity = Connectivity.NO_INTERNET
-        (kind, text), (status, level) = self.failed()
+    def test_hors_ligne_bandeau_question_gardee_reconnexion_automatique(self):
+        self.gateway.error = AssistantError("offline", "Pas de connexion Internet. Vérifiez votre réseau.")
+        kind, text = self.failed("Une question ?")
         self.assertEqual(kind, MESSAGE_ERROR)
-        self.assertIn("Pas de connexion Internet", text)
-        self.assertEqual(level, STATUS_ERROR)
-        self.assertEqual(self.gateway.chats, [])                                   # rien n'est parti
-        self.assertEqual(self.view.set_busy.call_args_list[-1].args[0], False)     # on peut réessayer
+        self.assertIn("Pas de connexion", text)
+        self.assertEqual(self.connections()[-1][0], CONNECTION_OFFLINE)
+        self.view.set_question.assert_called_once_with("Une question ?")          # rien n'est perdu
+        self.view.call_later.assert_called_once()
+        self.assertEqual(self.view.call_later.call_args[0][0], RETRY_MS)
+        self.assertEqual(self.view.set_busy.call_args_list[-1].args[0], False)
 
-    def test_reessayer_apres_le_retour_d_internet(self):
-        self.gateway.connectivity = Connectivity.NO_INTERNET
+    def test_hors_ligne_on_n_envoie_rien(self):
+        self.gateway.error = AssistantError("offline", "Pas de connexion.")
         self.ask("Une question ?")
+        self.gateway.error = None
+        self.ask("Une autre ?")
+        self.assertEqual(len(self.gateway.chats), 1)                              # la seconde n'est pas partie
+
+    def test_reconnexion_automatique(self):
+        self.gateway.error = AssistantError("offline", "Pas de connexion.")
+        self.ask()
+        self.gateway.error = None
+        self.gateway.connectivity = Connectivity.NO_INTERNET
+        retry = self.view.call_later.call_args[0][1]
+        retry()                                                                   # toujours coupé : on réessaiera
+        self.assertEqual(self.view.call_later.call_count, 2)
+        self.assertEqual(self.connections()[-1][0], CONNECTION_OFFLINE)
+        self.assertIn("Pas de connexion Internet", self.connections()[-1][1])
         self.gateway.connectivity = Connectivity.ONLINE
+        self.view.call_later.call_args[0][1]()                                    # le réseau est revenu
+        self.assertEqual(self.connections()[-1], (CONNECTION_ONLINE,))
+        self.assertEqual(self.view.call_later.call_count, 2)                      # plus de nouvelle tentative
         self.ask("Une question ?")
         self.assertEqual(self.messages()[-1], (MESSAGE_ASSISTANT, "Réponse de test"))
 
-    def test_assistant_injoignable(self):
+    def test_bouton_actualiser(self):
+        self.gateway.error = AssistantError("unreachable", "L'assistant est injoignable.")
+        self.ask()
+        self.gateway.error = None
         self.gateway.connectivity = Connectivity.API_UNREACHABLE
-        (kind, text), (_status, level) = self.failed()
-        self.assertIn("injoignable", text)
-        self.assertEqual(level, STATUS_ERROR)
+        self.page.on_refresh_connection()
+        states = [c[0] for c in self.connections()]
+        self.assertEqual(states[-2:], [CONNECTION_CHECKING, CONNECTION_OFFLINE])
+        self.assertIn("injoignable", self.connections()[-1][1])
+        self.gateway.connectivity = Connectivity.ONLINE
+        self.page.on_refresh_connection()
+        self.assertEqual(self.connections()[-1], (CONNECTION_ONLINE,))
+        self.ask("Une question ?")
+        self.assertEqual(self.messages()[-1], (MESSAGE_ASSISTANT, "Réponse de test"))
 
-    def test_erreurs_de_l_api(self):
-        cases = [("auth", "Jeton refusé.", STATUS_WARNING), ("quota", "Réessayez dans 30 s.", STATUS_WARNING),
-                 ("timeout", "Trop long.", STATUS_WARNING), ("server", "Indisponible.", STATUS_WARNING),
-                 ("config", "Clé manquante.", STATUS_WARNING), ("rejected", "Refusée.", STATUS_WARNING)]
-        for code, message, level in cases:
+    def test_delai_depasse_passe_aussi_hors_ligne(self):
+        self.gateway.error = AssistantError("timeout", "Trop long.")
+        self.failed()
+        self.assertEqual(self.connections()[-1][0], CONNECTION_OFFLINE)
+
+    def test_erreurs_de_l_api_sans_bandeau(self):
+        cases = [("auth", "Jeton refusé."), ("quota", "Réessayez dans 30 s."), ("server", "Indisponible."),
+                 ("config", "Clé manquante."), ("rejected", "Refusée.")]
+        for code, message in cases:
             self.gateway.error = AssistantError(code, message, 30 if code == "quota" else None)
-            (kind, text), (status, shown_level) = self.failed()
-            self.assertEqual((kind, text, status, shown_level), (MESSAGE_ERROR, message, message, level), code)
+            self.assertEqual(self.failed(), (MESSAGE_ERROR, message), code)
+        self.view.show_connection.assert_not_called()                             # le réseau, lui, fonctionne
+        self.view.set_question.assert_not_called()
 
     def test_une_question_qui_echoue_n_entre_pas_dans_l_historique(self):
         self.gateway.error = AssistantError("quota", "Réessayez.", 5)
@@ -229,13 +272,20 @@ class AssistantFlowTest(unittest.TestCase):
         self.ask("Réussite ?")
         self.assertEqual(self.gateway.chats[-1][2]["historique"], [])
 
-    def test_non_configure_a_l_envoi(self):
+    def test_sans_jeton_a_l_envoi_on_le_demande(self):
         self.ports.assistant_settings.settings = AssistantSettings()
-        (kind, text), (_status, level) = self.failed()
-        self.assertEqual((kind, level), (MESSAGE_ERROR, STATUS_WARNING))
-        self.assertIn("réglages", text)
-        self.assertNotIn(MESSAGE_USER, [m[0] for m in self.messages()])            # la question n'est pas affichée
+        self.ask()
+        self.view.show_token_prompt.assert_called_once_with(True, "")
+        self.assertEqual(self.messages(), [])                                      # ni question ni erreur affichées
         self.view.clear_question.assert_not_called()
+        self.assertEqual(self.gateway.chats, [])
+
+    def test_adresse_inutilisable_a_l_envoi(self):
+        self.ports.assistant_endpoint.address = "http://assistant.example.com"
+        self.ask()
+        self.assertEqual(self.messages()[-1][0], MESSAGE_ERROR)
+        self.assertIn("https://", self.messages()[-1][1])
+        self.assertEqual(self.gateway.chats, [])
 
     def test_lecture_des_portefeuilles_impossible(self):
         def broken(location):
@@ -253,18 +303,19 @@ class AssistantFlowTest(unittest.TestCase):
         self.view.run_in_background.side_effect = lambda work, ok, err: err(RuntimeError("bug"))
         self.ask()
         self.assertIn("erreur inattendue", self.messages()[-1][1])
-        self.assertEqual(self.last_status()[1], STATUS_ERROR)
         self.assertEqual(self.view.set_busy.call_args_list[-1].args[0], False)
 
-    # ---- conversation ----------------------------------------------------------------------------------------
+    # ---- conversations enregistrées ---------------------------------------------------------------------------
     def test_nouvelle_conversation(self):
         self.ask("Première ?")
         self.view.add_message.reset_mock()
         self.page.on_new_conversation()
         self.view.clear_conversation.assert_called_once()
         self.assertEqual(self.messages(), [(MESSAGE_INFO, WELCOME)])
+        self.assertEqual(self.view.show_conversations.call_args[0][1], None)
         self.ask("Seconde ?")
         self.assertEqual(self.gateway.chats[-1][2]["historique"], [])
+        self.assertEqual(len(self.ports.conversations.summaries(10)), 2)            # deux conversations distinctes
 
     def test_nouvelle_conversation_impossible_pendant_une_reponse(self):
         self.view.run_in_background.side_effect = lambda work, ok, err: None
@@ -272,40 +323,101 @@ class AssistantFlowTest(unittest.TestCase):
         self.page.on_new_conversation()
         self.view.clear_conversation.assert_not_called()
 
-    # ---- réglages et test de connexion ------------------------------------------------------------------------
+    def test_les_echanges_sont_enregistres_dans_une_seule_conversation(self):
+        self.ask("Première ?")
+        self.ask("Seconde ?")
+        (summary,) = self.ports.conversations.summaries(10)
+        self.assertEqual(summary.title, "Première ?")
+        self.assertEqual([m.text for m in self.ports.conversations.messages(summary.id)],
+                         ["Première ?", "Réponse de test", "Seconde ?", "Réponse de test"])
+        entries, active = self.view.show_conversations.call_args[0]
+        self.assertEqual((entries[0].id, entries[0].title, entries[0].when, active),
+                         (summary.id, "Première ?", "Aujourd'hui", summary.id))
+
+    def test_une_erreur_n_est_pas_enregistree(self):
+        self.gateway.error = AssistantError("quota", "Réessayez.", 5)
+        self.ask()
+        self.assertEqual(self.ports.conversations.summaries(10), [])
+
+    def test_les_donnees_consultees_sont_enregistrees(self):
+        self.gateway.script = [self.asks_for(("periode_disponible", {})), AssistantAnswer("Voilà", (), "g", False)]
+        self.ask()
+        (summary,) = self.ports.conversations.summaries(10)
+        self.assertEqual([m.kind for m in self.ports.conversations.messages(summary.id)], ["user", "tools", "assistant"])
+
+    def test_echec_d_enregistrement_ne_perd_pas_la_reponse(self):
+        def broken(*_args):
+            raise StorageError("base verrouillée")
+        self.ports.conversations.append = broken
+        self.ask()
+        kinds = [m[0] for m in self.messages()]
+        self.assertEqual(kinds, [MESSAGE_USER, MESSAGE_ASSISTANT, MESSAGE_INFO])
+        self.assertIn("pas pu être enregistré", self.messages()[-1][1])
+        self.assertEqual(self.view.set_busy.call_args_list[-1].args[0], False)
+
+    def test_rouvrir_une_conversation_reprend_ou_elle_s_etait_arretee(self):
+        self.ask("Première ?")
+        (summary,) = self.ports.conversations.summaries(10)
+        self.page.on_new_conversation()
+        self.view.add_message.reset_mock()
+        self.page.on_open_conversation(summary.id)
+        self.assertEqual(self.messages(), [(MESSAGE_USER, "Première ?"), (MESSAGE_ASSISTANT, "Réponse de test")])
+        self.assertEqual(self.view.show_conversations.call_args[0][1], summary.id)
+        self.ask("Suite ?")
+        self.assertEqual(self.gateway.chats[-1][2]["historique"],
+                         [{"role": "user", "contenu": "Première ?"}, {"role": "assistant", "contenu": "Réponse de test"}])
+        self.assertEqual(len(self.ports.conversations.messages(summary.id)), 4)    # la suite va dans la même conversation
+
+    def test_supprimer_une_conversation(self):
+        self.ask("Première ?")
+        (summary,) = self.ports.conversations.summaries(10)
+        self.ui.dialogs.confirm.return_value = False
+        self.page.on_delete_conversation(summary.id)
+        self.assertEqual(len(self.ports.conversations.summaries(10)), 1)            # refusé : rien ne change
+        self.ui.dialogs.confirm.return_value = True
+        self.view.clear_conversation.reset_mock()
+        self.page.on_delete_conversation(summary.id)
+        self.assertEqual(self.ports.conversations.summaries(10), [])
+        self.view.clear_conversation.assert_called_once()                           # c'était la conversation ouverte
+
+    # ---- jeton et réglages --------------------------------------------------------------------------------------
+    def test_saisie_du_jeton_avant_la_premiere_conversation(self):
+        self.ports.assistant_settings.settings = AssistantSettings()
+        self.view.get_token_input.return_value = "  Bearer nouveau-jeton-1234567890 "
+        self.page.on_save_token()
+        self.assertEqual(self.ports.assistant_settings.settings.token, "nouveau-jeton-1234567890")
+        self.view.show_token_prompt.assert_called_with(False, "")
+        self.ask()
+        self.assertEqual(self.gateway.chats[0][1], "nouveau-jeton-1234567890")
+
+    def test_jeton_vide_refuse(self):
+        self.view.get_token_input.return_value = "   "
+        self.page.on_save_token()
+        self.ui.dialogs.warning.assert_called_once()
+        self.assertEqual(self.ports.assistant_settings.settings.token, TOKEN)
+
+    def test_jeton_garde_les_options(self):
+        self.ports.assistant_settings.settings = AssistantSettings("", "", True, False)
+        self.view.get_token_input.return_value = "abc-1234567890123456"
+        self.page.on_save_token()
+        self.assertEqual(self.ports.assistant_settings.settings, AssistantSettings("", "abc-1234567890123456", True, False))
+
     def test_enregistrer_les_reglages(self):
-        self.view.get_settings.return_value = (" https://autre.example.com/ ", "Bearer nouveau-jeton-1234567890", True, False)
+        self.view.get_settings.return_value = ("Bearer nouveau-jeton-1234567890", True, False)
         self.page.on_save_settings()
         self.assertEqual(self.ports.assistant_settings.settings,
-                         AssistantSettings("https://autre.example.com", "nouveau-jeton-1234567890", True, False))
-        self.view.show_settings.assert_called_with("https://autre.example.com", "nouveau-jeton-1234567890", True, False)
+                         AssistantSettings("", "nouveau-jeton-1234567890", True, False))
+        self.view.show_settings.assert_called_with(SHOWN_URL, "nouveau-jeton-1234567890", True, False)
         self.ui.dialogs.info.assert_called_once()
 
     def test_reglages_refuses(self):
-        self.view.get_settings.return_value = ("http://assistant.example.com", TOKEN, False, True)
+        self.view.get_settings.return_value = ("deux mots", False, True)
         self.page.on_save_settings()
         self.ui.dialogs.warning.assert_called_once()
-        self.assertEqual(self.ports.assistant_settings.settings.url, URL)          # rien n'a changé
+        self.assertEqual(self.ports.assistant_settings.settings.token, TOKEN)       # rien n'a changé
 
-    def test_verifier_la_connexion(self):
-        self.page.on_check_connection()
-        self.assertEqual(self.last_status(), ("Connecté · modèle gemini-test", STATUS_OK))
-        self.gateway.health_result = AssistantHealth("gemini-test", False, True)
-        self.page.on_check_connection()
-        self.assertEqual(self.last_status()[1], STATUS_WARNING)
-        self.gateway.connectivity = Connectivity.NO_INTERNET
-        self.page.on_check_connection()
-        self.assertEqual(self.last_status()[1], STATUS_ERROR)
-        self.assertIn("Pas de connexion Internet", self.last_status()[0])
-        self.gateway.connectivity = Connectivity.API_UNREACHABLE
-        self.page.on_check_connection()
-        self.assertEqual(self.last_status()[1], STATUS_WARNING)
-        self.assertEqual(self.gateway.chats, [])                                    # une vérification n'envoie aucune question
-
-    def test_une_verification_ne_bloque_pas_la_suite(self):
-        self.page.on_check_connection()
-        self.ask()
-        self.assertEqual(self.messages()[-1], (MESSAGE_ASSISTANT, "Réponse de test"))
+    def test_plus_de_verification_de_connexion_a_la_demande(self):
+        self.assertFalse(hasattr(self.page, "on_check_connection"))
 
 
 class AssistantRealViewTest(unittest.TestCase):
@@ -322,12 +434,23 @@ class AssistantRealViewTest(unittest.TestCase):
             build_application(ui, ports, folder, "Test").start()
             view = ui.assistant
             self.assertIsInstance(view, AssistantView)
-            # réglages : la saisie est relue telle quelle, puis enregistrée dans assistant.json
-            view.show_settings("https://a.example.com", "jeton-1234567890123", True, False)
-            self.assertEqual(view.get_settings(), ("https://a.example.com", "jeton-1234567890123", True, False))
+            # réglages : la saisie est relue telle quelle, puis enregistrée dans la base (jamais dans un fichier)
+            view.show_settings("https://a.example.com   (variable MYBUDGET_ASSISTANT_URL)", "jeton-1234567890123", True, False)
+            self.assertEqual(view.get_settings(), ("jeton-1234567890123", True, False))
             view._listener.on_save_settings()
-            self.assertEqual(ports.assistant_settings.load(),
-                             AssistantSettings("https://a.example.com", "jeton-1234567890123", True, False))
+            self.assertEqual(ports.assistant_settings.load(), AssistantSettings("", "jeton-1234567890123", True, False))
+            # écran du jeton, connexion, liste des conversations : tout s'affiche sans erreur
+            view.show_token_prompt(True, "Adresse non définie")
+            view._token_input.set("abc")
+            self.assertEqual(view.get_token_input(), "abc")
+            view.show_token_prompt(False)
+            for state in (CONNECTION_CHECKING, CONNECTION_OFFLINE, CONNECTION_ONLINE):
+                view.show_connection(state, "message")
+            view.show_conversations([ConversationEntry(1, "Une question très très très longue à raccourcir", "Hier")], 1)
+            view.show_conversations([], None)
+            view.set_question("Reprise")
+            self.assertEqual(view.get_question(), "Reprise")
+            view.call_later(10, lambda: None)
             # périmètre : « Tous » d'abord ; le choix est conservé tant que le portefeuille existe
             view.show_scopes([ASSISTANT_ALL_WALLETS, "Principal"])
             view._scope.set("Principal")

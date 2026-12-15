@@ -1,4 +1,9 @@
-"""L'assistant budget : prépare la question (digest des portefeuilles), vérifie la connexion, interroge l'API."""
+"""L'assistant budget : prépare la question (digest des portefeuilles), interroge l'API, garde les conversations.
+
+L'adresse de l'API vient de l'environnement (port `AssistantEndpoint`) ; le jeton et les options sont dans les
+réglages (base de données) ; les conversations sont enregistrées au fil de l'eau (port `ConversationStore`).
+Aucun test de connexion n'est fait avant une question : si le réseau est coupé, l'appel échoue avec une explication,
+et `connectivity()` permet à l'interface de savoir quand la connexion est revenue."""
 from __future__ import annotations
 
 from typing import Optional, Sequence
@@ -8,59 +13,67 @@ from ...domain.model.errors import DomainError
 from ...domain.services.assistant_digest import build_digest
 from ...domain.services.assistant_tools import TOOL_DECLARATIONS, describe_call, run_tool
 from ...domain.services.network import is_local_host
-from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, ChatTurn, ConnectionReport, Connectivity,
-                   ToolCall)
+from ..dto import (AssistantAnswer, AssistantRequest, AssistantSettings, ChatTurn, Connectivity, ConversationSummary,
+                   StoredMessage, ToolCall)
 from ..errors import AssistantError, StorageError
 from ..ports.inbound import ChatWithAssistant, ManageWallets
-from ..ports.outbound import AssistantGateway, AssistantSettingsStore, Clock, LedgerRepository
+from ..ports.outbound import (AssistantEndpoint, AssistantGateway, AssistantSettingsStore, Clock, ConversationStore,
+                              LedgerRepository)
 
 MAX_QUESTION = 1000        # limites de l'API
 MAX_HISTORY, MAX_TURN = 10, 2000
 MAX_ROUNDS = 5             # tours d'outils au plus par question (l'API en impose aussi une limite : 3 par défaut)
 MAX_CALLS_PER_ROUND = 4    # limite de l'API
+MAX_CONVERSATIONS = 50     # conversations proposées dans la liste
+TITLE_LENGTH = 60
 
-NOT_CONFIGURED = "Renseignez d'abord l'adresse de l'assistant et le jeton dans les réglages."
-OFFLINE = ("Pas de connexion Internet. Vérifiez votre réseau (Wi-Fi ou données mobiles) puis réessayez : "
-           "aucune question n'a été envoyée.")
-UNREACHABLE = ("Votre connexion Internet fonctionne, mais l'assistant est injoignable : serveur arrêté ou en veille, "
-               "ou adresse incorrecte. Vérifiez l'adresse dans les réglages, ou réessayez dans un instant.")
-UNREACHABLE_LOCAL = ("L'assistant est injoignable à cette adresse : le serveur est-il démarré ? Vérifiez l'adresse "
-                     "dans les réglages.")
-
-
-def unreachable_message(url: str) -> str:
-    """Une adresse locale n'a rien à voir avec Internet : on ne prétend pas que « Internet fonctionne »."""
-    host = urlsplit(url).hostname or ""
-    return UNREACHABLE_LOCAL if is_local_host(host) else UNREACHABLE
+NOT_CONFIGURED = "Saisissez d'abord le jeton de cet appareil pour utiliser l'assistant."
+NO_URL = ("L'adresse de l'assistant n'est pas définie. Définissez la variable d'environnement {variable} (par exemple "
+          "https://mon-assistant.example.com), puis relancez MyBudget.")
+BAD_URL = "L'adresse de l'assistant ({variable}) doit ressembler à https://mon-assistant.example.com."
+INSECURE_URL = ("L'adresse de l'assistant ({variable}) doit commencer par https:// : vos données financières seraient "
+                "envoyées en clair. (http:// n'est accepté que pour un assistant sur ce poste ou le réseau local.)")
 
 
 class AssistantUseCase(ChatWithAssistant):
     def __init__(self, store: AssistantSettingsStore, gateway: AssistantGateway, wallets: ManageWallets,
-                 ledgers: LedgerRepository, clock: Clock):
+                 ledgers: LedgerRepository, clock: Clock, endpoint: AssistantEndpoint, conversations: ConversationStore):
         self._store = store
         self._gateway = gateway
         self._wallets = wallets
         self._ledgers = ledgers
         self._clock = clock
+        self._endpoint = endpoint
+        self._conversations = conversations
 
     # ---- réglages ---------------------------------------------------------------------------------------------
-    def settings(self) -> AssistantSettings:
-        return self._store.load()
+    @property
+    def url_variable(self) -> str:
+        return self._endpoint.variable
 
-    def save_settings(self, url: str, token: str, send_labels: bool, use_tools: bool = True) -> None:
-        url, token = url.strip().rstrip("/"), token.strip()
+    def settings(self) -> AssistantSettings:
+        stored = self._store.load()
+        return AssistantSettings(self._endpoint.url(), stored.token, stored.send_labels, stored.use_tools)
+
+    def save_settings(self, token: str, send_labels: bool, use_tools: bool = True) -> None:
+        token = token.strip()
         if token.lower().startswith("bearer "):
             token = token[7:].strip()                      # on colle parfois « Bearer … » : le mot est ajouté par nous
-        if url:
-            parts = urlsplit(url)
-            if parts.scheme not in ("http", "https") or not parts.hostname:
-                raise DomainError("Adresse invalide : elle doit ressembler à https://mon-assistant.example.com")
-            if parts.scheme == "http" and not is_local_host(parts.hostname):
-                raise DomainError("Utilisez une adresse en https:// : vos données financières seraient envoyées en "
-                                  "clair. (http:// n'est accepté que pour un assistant sur ce poste ou le réseau local.)")
         if any(c.isspace() for c in token):
             raise DomainError("Le jeton ne doit pas contenir d'espace ni de retour à la ligne.")
-        self._store.save(AssistantSettings(url, token, bool(send_labels), bool(use_tools)))
+        self._store.save(AssistantSettings("", token, bool(send_labels), bool(use_tools)))
+
+    def _checked_url(self) -> str:
+        """L'adresse de l'environnement, si elle est utilisable ; sinon une AssistantError qui dit quoi corriger."""
+        variable, url = self._endpoint.variable, self._endpoint.url()
+        if not url:
+            raise AssistantError("config", NO_URL.format(variable=variable))
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise AssistantError("config", BAD_URL.format(variable=variable))
+        if parts.scheme == "http" and not is_local_host(parts.hostname):
+            raise AssistantError("config", INSECURE_URL.format(variable=variable))
+        return url
 
     # ---- poser une question --------------------------------------------------------------------------------------
     def prepare(self, question: str, history: Sequence[ChatTurn], wallet: Optional[str]) -> AssistantRequest:
@@ -70,24 +83,33 @@ class AssistantUseCase(ChatWithAssistant):
         if len(question) > MAX_QUESTION:
             raise DomainError(f"Question trop longue : {len(question)} caractères, {MAX_QUESTION} au maximum.")
         settings = self._store.load()
-        if not settings.url or not settings.token:
+        if not settings.token:
             raise AssistantError("not_configured", NOT_CONFIGURED)
+        url = self._checked_url()
         ledgers = self._load_ledgers()
         if wallet is not None and wallet.casefold() not in {name.casefold() for name, _ledger in ledgers}:
             raise DomainError(f"Portefeuille inconnu ou illisible : « {wallet} ».")
         digest = build_digest(ledgers, self._clock.today(), wallet, settings.send_labels)
         turns = [{"role": t.role, "contenu": t.text.strip()[:MAX_TURN]} for t in history if t.text.strip()]
         payload = {"question": question, "format": "texte", "historique": turns[-MAX_HISTORY:], "contexte": digest}
-        return AssistantRequest(settings.url, settings.token, payload, tuple(ledgers), wallet, settings.send_labels,
+        return AssistantRequest(url, settings.token, payload, tuple(ledgers), wallet, settings.send_labels,
                                 settings.use_tools)
 
     def send(self, request: AssistantRequest) -> AssistantAnswer:
-        connectivity = self._gateway.probe(request.url)
-        if connectivity is Connectivity.NO_INTERNET:
-            raise AssistantError("offline", OFFLINE)
-        if connectivity is Connectivity.API_UNREACHABLE:
-            raise AssistantError("unreachable", unreachable_message(request.url))
         return self._ask_with_tools(request)
+
+    def config_problem(self) -> str:
+        try:
+            self._checked_url()
+        except AssistantError as error:
+            return error.message
+        return ""
+
+    def connectivity(self) -> Connectivity:
+        try:
+            return self._gateway.probe(self._checked_url())
+        except AssistantError:
+            return Connectivity.API_UNREACHABLE         # pas d'adresse utilisable : rien à joindre
 
     def _ask_with_tools(self, request: AssistantRequest) -> AssistantAnswer:
         """Pose la question ; tant que l'assistant demande des outils, les exécute EN LOCAL sur le cliché des portefeuilles
@@ -119,26 +141,24 @@ class AssistantUseCase(ChatWithAssistant):
             result["id"] = call.id
         return result
 
-    def check(self) -> ConnectionReport:
-        settings = self._store.load()
-        if not settings.url:
-            return ConnectionReport(Connectivity.API_UNREACHABLE, NOT_CONFIGURED)
-        connectivity = self._gateway.probe(settings.url)
-        if connectivity is Connectivity.NO_INTERNET:
-            return ConnectionReport(connectivity, OFFLINE)
-        if connectivity is Connectivity.API_UNREACHABLE:
-            return ConnectionReport(connectivity, unreachable_message(settings.url))
-        try:
-            health = self._gateway.health(settings.url)
-        except AssistantError as error:
-            return ConnectionReport(connectivity, f"Connecté, mais {error.message[0].lower()}{error.message[1:]}")
-        if not health.gemini_configured:
-            return ConnectionReport(connectivity, "Connecté, mais la clé Gemini n'est pas configurée côté serveur.",
-                                    health)
-        if not health.tokens_configured:
-            return ConnectionReport(connectivity, "Connecté, mais aucun jeton d'appareil n'est configuré côté serveur.",
-                                    health)
-        return ConnectionReport(connectivity, f"Connecté · modèle {health.model}", health)
+    # ---- conversations enregistrées ---------------------------------------------------------------------------
+    def conversations(self) -> list[ConversationSummary]:
+        return self._conversations.summaries(MAX_CONVERSATIONS)
+
+    def open_conversation(self, conversation_id: int) -> list[StoredMessage]:
+        return self._conversations.messages(conversation_id)
+
+    def record_exchange(self, conversation_id: Optional[int], question: str, answer: AssistantAnswer) -> int:
+        question = question.strip()
+        messages = [StoredMessage("user", question)]
+        if answer.consulted:
+            messages.append(StoredMessage("tools", "Données consultées : " + " · ".join(answer.consulted)))
+        meta = " · ".join(part for part in (answer.model, "depuis le cache" if answer.cached else "") if part)
+        messages.append(StoredMessage("assistant", answer.text, meta))
+        return self._conversations.append(conversation_id, _title(question), messages)
+
+    def delete_conversation(self, conversation_id: int) -> None:
+        self._conversations.delete(conversation_id)
 
     def _load_ledgers(self):
         """(nom, livre) de chaque portefeuille lisible ; un portefeuille illisible est simplement ignoré."""
@@ -161,3 +181,9 @@ def _call_payload(call: ToolCall) -> dict:
     if call.signature:
         payload["signature"] = call.signature
     return payload
+
+
+def _title(question: str) -> str:
+    """Le titre d'une conversation : sa première question, sur une ligne et raccourcie."""
+    line = " ".join(question.split())
+    return line if len(line) <= TITLE_LENGTH else line[:TITLE_LENGTH - 1].rstrip() + "…"

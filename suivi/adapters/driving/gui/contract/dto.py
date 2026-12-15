@@ -201,4 +201,13 @@ class TransferForm:
 ASSISTANT_ALL_WALLETS = "Tous les portefeuilles"
 MESSAGE_USER, MESSAGE_ASSISTANT, MESSAGE_ERROR, MESSAGE_INFO = "user", "assistant", "error", "info"
 MESSAGE_TOOLS = "tools"      # « Données consultées : résumé de 2026-05 » : ce que l'assistant est allé chercher
-STATUS_NEUTRAL, STATUS_OK, STATUS_WARNING, STATUS_ERROR = "neutral", "ok", "warning", "error"
+# État de la connexion à l'assistant : « checking » (pas encore su), « online », « offline » (bandeau « Pas de connexion »)
+CONNECTION_CHECKING, CONNECTION_ONLINE, CONNECTION_OFFLINE = "checking", "online", "offline"
+
+
+@dataclass(frozen=True)
+class ConversationEntry:
+    """Une ligne de la liste des conversations enregistrées (le texte est prêt à afficher)."""
+    id: int
+    title: str
+    when: str

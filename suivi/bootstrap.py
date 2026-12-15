@@ -142,7 +142,8 @@ def build_application(ui: UserInterface, ports: DrivenPorts, export_dir: str,
         sync = SyncUseCase(session, wallets, ports.ledgers, sync_journal, ports.clock, events)
         controllers.append(SyncController(events, d, ui.sync, sync, DeviceMemoryUseCase(ports.devices, ports.clock)))
     if isinstance(getattr(ui, "assistant", None), AssistantView):
-        assistant = AssistantUseCase(ports.assistant_settings, ports.assistant, wallets, ports.ledgers, ports.clock)
+        assistant = AssistantUseCase(ports.assistant_settings, ports.assistant, wallets, ports.ledgers, ports.clock,
+                                    ports.assistant_endpoint, ports.conversations)
         controllers.append(AssistantController(events, d, ui.assistant, assistant, wallets))
     application = Application(ui, wallets, controllers)
 

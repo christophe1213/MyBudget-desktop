@@ -130,7 +130,8 @@ def make_ports() -> DrivenPorts:
                        opener=RecordingOpener(),
                        clock=FixedClock(), labels=InMemoryLabelSuggestions(),
                        devices=InMemoryDeviceRegistry(), assistant_settings=InMemoryAssistantSettings(),
-                       assistant=FakeAssistantGateway())
+                       assistant=FakeAssistantGateway(), assistant_endpoint=FakeAssistantEndpoint(),
+                       conversations=InMemoryConversationStore())
 
 
 def make_ui() -> SimpleNamespace:
@@ -156,10 +157,9 @@ def make_ui() -> SimpleNamespace:
 
 
 # ---- assistant : réglages en mémoire et passerelle programmable -----------------------------------------------
-from suivi.application.dto import (AssistantAnswer, AssistantHealth, AssistantSettings,  # noqa: E402
-                                   Connectivity)
-from suivi.application.errors import AssistantError  # noqa: E402
-from suivi.application.ports.outbound import AssistantGateway, AssistantSettingsStore  # noqa: E402
+from suivi.adapters.driven.memory_conversations import InMemoryConversationStore  # noqa: E402
+from suivi.application.dto import AssistantAnswer, AssistantSettings, Connectivity  # noqa: E402
+from suivi.application.ports.outbound import AssistantEndpoint, AssistantGateway, AssistantSettingsStore  # noqa: E402
 
 
 class InMemoryAssistantSettings(AssistantSettingsStore):
@@ -173,6 +173,20 @@ class InMemoryAssistantSettings(AssistantSettingsStore):
         self.settings = settings
 
 
+class FakeAssistantEndpoint(AssistantEndpoint):
+    """L'adresse de l'API, sans toucher à l'environnement."""
+
+    def __init__(self, url="https://assistant.example.com", variable="MYBUDGET_ASSISTANT_URL"):
+        self.address, self._variable = url, variable
+
+    @property
+    def variable(self):
+        return self._variable
+
+    def url(self):
+        return self.address
+
+
 class FakeAssistantGateway(AssistantGateway):
     """Passerelle de test : on choisit la connectivité et la réponse (ou l'erreur) ; on garde ce qui a été envoyé."""
 
@@ -180,7 +194,6 @@ class FakeAssistantGateway(AssistantGateway):
         self.connectivity = Connectivity.ONLINE
         self.answer = AssistantAnswer("Réponse de test", ("Et le mois dernier ?",), "gemini-test", False)
         self.error = None                       # une AssistantError à lever à la place de la réponse
-        self.health_result = AssistantHealth("gemini-test", True, True)
         self.chats = []                         # (url, token, payload) : copie de la requête à l'instant de l'envoi
         self.probes = []
         self.script = []                        # réponses (AssistantAnswer ou exception) à servir dans l'ordre, avant `answer`
@@ -188,11 +201,6 @@ class FakeAssistantGateway(AssistantGateway):
     def probe(self, url):
         self.probes.append(url)
         return self.connectivity
-
-    def health(self, url):
-        if isinstance(self.health_result, AssistantError):
-            raise self.health_result
-        return self.health_result
 
     def chat(self, url, token, payload):
         import copy

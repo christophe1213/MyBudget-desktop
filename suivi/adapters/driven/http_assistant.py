@@ -1,9 +1,10 @@
-"""Client de l'API de l'assistant (FastAPI + Gemini) : POST /chat, GET /health, et test de connexion.
+"""Client de l'API de l'assistant (FastAPI + Gemini) : POST /chat, et détection de la connexion.
 
 Uniquement la bibliothèque standard (urllib, socket). Le jeton part dans l'en-tête Authorization et nulle part ailleurs ;
 les redirections ne sont JAMAIS suivies (une redirection pourrait emmener le jeton vers un autre serveur).
 
-Test de connexion (`probe`), avant chaque question :
+Détection de la connexion (`probe`), appelée par l'interface tant que l'assistant est hors ligne (jamais avant une
+question : si le réseau est coupé, l'appel échoue et `_network_error` explique pourquoi) :
   1. on tente de joindre l'API (connexion TCP à son adresse) ;
   2. si elle ne répond pas, on teste Internet (quelques serveurs publics connus, sans DNS) pour dire POURQUOI :
      « pas d'Internet » ou « Internet fonctionne mais l'assistant est injoignable ».
@@ -18,13 +19,12 @@ import urllib.request
 from typing import Callable, Optional, Sequence
 from urllib.parse import urlsplit
 
-from ...application.dto import AssistantAnswer, AssistantHealth, Connectivity, ToolCall
+from ...application.dto import AssistantAnswer, Connectivity, ToolCall
 from ...application.errors import AssistantError
 from ...application.ports.outbound import AssistantGateway
 from ...domain.services.network import is_local_host
 
 CHAT_TIMEOUT = 45.0         # Gemini peut être lent, un serveur en veille aussi
-HEALTH_TIMEOUT = 10.0
 PROBE_TIMEOUT = 3.0
 INTERNET_HOSTS = (("1.1.1.1", 443), ("8.8.8.8", 53), ("9.9.9.9", 443))   # des adresses IP : pas besoin de DNS
 
@@ -74,11 +74,6 @@ class HttpAssistantGateway(AssistantGateway):
         return True
 
     # ---- appels -------------------------------------------------------------------------------------------------
-    def health(self, url: str) -> AssistantHealth:
-        data = self._call(url, "/health", None, None, HEALTH_TIMEOUT)
-        return AssistantHealth(model=str(data.get("modele", "")), gemini_configured=bool(data.get("gemini_configure")),
-                               tokens_configured=bool(data.get("jetons_configures", True)))
-
     def chat(self, url: str, token: str, payload: dict) -> AssistantAnswer:
         data = self._call(url, "/chat", token, payload, self._chat_timeout)
         calls = self._tool_calls(data.get("appels_outils"))
@@ -137,8 +132,8 @@ class HttpAssistantGateway(AssistantGateway):
         connectivity = self.probe(url)
         if connectivity is Connectivity.NO_INTERNET:
             return AssistantError("offline", "Pas de connexion Internet. Vérifiez votre réseau puis réessayez.")
-        return AssistantError("unreachable", "L'assistant est injoignable. Vérifiez l'adresse dans les réglages, ou "
-                                             "réessayez dans un instant.")
+        return AssistantError("unreachable", "L'assistant est injoignable : serveur arrêté ou en veille, ou "
+                                             "adresse incorrecte. Réessayez dans un instant.")
 
     @staticmethod
     def _http_error(error: urllib.error.HTTPError) -> AssistantError:
@@ -148,7 +143,7 @@ class HttpAssistantGateway(AssistantGateway):
             return AssistantError("auth", "Jeton refusé par l'assistant : vérifiez le jeton dans les réglages.")
         if code == 404:
             return AssistantError("not_found", "Adresse de l'assistant incorrecte (page introuvable). "
-                                               "Vérifiez l'adresse dans les réglages.")
+                                               "Vérifiez la variable d'environnement de l'adresse.")
         if code == 422:
             return AssistantError("rejected", detail or "La question a été refusée par l'assistant.")
         if code == 429:

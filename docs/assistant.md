@@ -8,39 +8,69 @@ L'onglet **Assistant** permet de poser des questions en français sur son budget
 MyBudget → POST /chat (question + historique + digest, jeton) → API → Gemini → réponse → MyBudget
 ```
 
-## Réglages (bouton « Réglages »)
+## Adresse de l'API : une variable d'environnement
 
-- **Adresse de l'API** : `https://…`. Le `http://` n'est accepté que pour une API sur ce poste ou sur le réseau local
-  (`localhost`, `127.x`, `10.x`, `192.168.x`, `172.16–31.x`) : des données financières ne doivent pas circuler en clair.
-- **Jeton de cet appareil** : une valeur de `API_TOKENS` du serveur, collée **seule** (un « Bearer » collé par erreur est retiré).
+L'adresse dépend du déploiement, pas de l'utilisateur : elle n'est **pas saisie** dans l'application mais lue dans la variable
+d'environnement **`MYBUDGET_ASSISTANT_URL`** (relue à chaque usage ; après modification, relancez MyBudget).
+
+```
+setx MYBUDGET_ASSISTANT_URL "https://mon-assistant.example.com"      (Windows, puis rouvrir MyBudget)
+export MYBUDGET_ASSISTANT_URL="https://mon-assistant.example.com"    (Linux / macOS)
+```
+
+Le `http://` n'est accepté que pour une API sur ce poste ou sur le réseau local (`localhost`, `127.x`, `10.x`, `192.168.x`,
+`172.16–31.x`) : des données financières ne doivent pas circuler en clair. Si la variable est absente ou refusée, la page
+l'indique (bandeau « Pas de connexion » et message précisant le nom de la variable).
+
+## Jeton et réglages
+
+Avant la **première conversation**, un écran d'accueil demande le **jeton de cet appareil** (une valeur de `API_TOKENS` du
+serveur, collée **seule** ; un « Bearer » collé par erreur est retiré). Il est **enregistré dans la base de données**
+(`repere.db`, table `app_setting`) : on ne le saisit qu'une fois. Un ancien `assistant.json` est repris automatiquement (copie
+dans la base, le fichier reste intact). **Le jeton est en clair dans `repere.db`** : ne partagez ni ne versionnez ce fichier.
+
+Le bouton « Réglages » permet ensuite de changer le jeton et deux options :
+
 - **Inclure les libellés des transactions** : décoché par défaut (un libellé peut contenir des informations personnelles).
 - **Autoriser l'assistant à consulter l'historique** : coché par défaut (voir « Consulter l'historique » ci-dessous).
 
-Les réglages sont dans `assistant.json`, à côté des données (droits 600 quand le système le permet, écriture atomique).
-**Le jeton y est en clair** : ne partagez ni ne versionnez ce fichier (il est dans `.gitignore`).
+En stockage Excel (`--excel`), il n'y a pas de base : le jeton reste dans `assistant.json` et les conversations ne durent
+que le temps de la session.
 
-## Vérification de la connexion
+## Conversations enregistrées
 
-Avant **chaque** question (et avec le bouton « Vérifier la connexion »), MyBudget teste la connexion plutôt que d'envoyer dans
-le vide :
+Chaque échange (question, réponse, données consultées) est enregistré dans la base (tables `assistant_conversation` et
+`assistant_message`, schéma 6) ; une copie `repere.db.bak-v5` est faite avant la migration. La colonne de gauche liste les
+conversations (la plus récente d'abord) : un clic la rouvre et la suite s'y ajoute, « × » la supprime, « Nouvelle conversation »
+en commence une autre. Les messages d'erreur ne sont pas enregistrés. Si l'écriture échoue, la réponse reste affichée.
 
-1. il tente de joindre l'adresse de l'API (connexion TCP, 3 s) ;
-2. s'il n'y arrive pas et que l'API est distante, il teste Internet (connexion à des adresses IP publiques, sans DNS) pour dire
-   **pourquoi** ; une API locale n'a pas besoin d'Internet : seul l'API est testée.
+## Connexion : plus de test avant chaque question
 
-| Constat | Message | La question |
-|---|---|---|
-| API joignable | — | envoyée |
-| pas d'Internet | « Pas de connexion Internet. Vérifiez votre réseau… » | **non envoyée** |
-| Internet OK, API injoignable | « …l'assistant est injoignable : serveur arrêté ou en veille, ou adresse incorrecte » | non envoyée |
-| 401 / 403 | jeton refusé : vérifier les réglages | — |
-| 404 | adresse incorrecte | — |
-| 422 | question ou données refusées (message de l'API) | — |
-| 429 | « Réessayez dans N s » (`Retry-After`) | — |
-| 503 | clé Gemini absente côté serveur | — |
-| 502 / 504 / délai de 45 s | assistant indisponible ou trop lent | — |
+Aucun test n'est fait avant l'envoi d'une question. La connexion est suivie ainsi :
 
-Si Internet disparaît **pendant** l'appel, l'échec est classé de la même façon (hors ligne / injoignable / délai dépassé).
+- au démarrage, MyBudget regarde **une fois** si l'API est joignable (connexion TCP, 3 s ; si elle ne l'est pas et que l'API est
+  distante, un test d'Internet par adresses IP publiques, sans DNS, dit **pourquoi**) ;
+- hors ligne (ou si un envoi échoue faute de réseau), la page affiche un bandeau **« Pas de connexion »**, désactive la saisie
+  (la question en cours est remise dans le champ) et **revérifie toutes les 5 secondes** : dès que le réseau revient, la
+  connexion se rétablit toute seule ;
+- le bouton **« Actualiser »** du bandeau force une vérification immédiate ;
+- en ligne, plus rien n'est sondé.
+
+Un indicateur « En ligne / Hors ligne » est affiché en haut de la page.
+
+| Constat | Message |
+|---|---|
+| pas d'Internet | « Pas de connexion Internet. Vérifiez votre réseau… » (bandeau, reconnexion automatique) |
+| Internet OK, API injoignable | « …l'assistant est injoignable : serveur arrêté ou en veille, ou adresse incorrecte » (bandeau) |
+| 401 / 403 | jeton refusé : vérifier les réglages |
+| 404 | adresse incorrecte |
+| 422 | question ou données refusées (message de l'API) |
+| 429 | « Réessayez dans N s » (`Retry-After`) |
+| 503 | clé Gemini absente côté serveur |
+| 502 / 504 / délai de 45 s | assistant indisponible ou trop lent |
+
+Si Internet disparaît **pendant** l'appel, l'échec est classé de la même façon (hors ligne / injoignable / délai dépassé) et
+mène au bandeau « Pas de connexion ».
 Les appels réseau se font dans un thread à part : la fenêtre reste utilisable. Les redirections ne sont **jamais** suivies
 (elles pourraient emmener le jeton ailleurs).
 
@@ -95,6 +125,6 @@ MyBudget ── la même requête + etapes (appels + résultats) ──▶ API �
 | Couche | Fichiers |
 |---|---|
 | domaine (pur) | `domain/services/assistant_digest.py` (le digest), `domain/services/assistant_tools.py` (les outils), `domain/services/network.py` (adresse locale ?) |
-| application | `use_cases/assistant.py`, ports `ChatWithAssistant`, `AssistantGateway`, `AssistantSettingsStore` |
-| adaptateurs pilotés | `adapters/driven/http_assistant.py` (urllib + socket), `adapters/driven/assistant_settings.py` |
+| application | `use_cases/assistant.py`, ports `ChatWithAssistant`, `AssistantGateway`, `AssistantSettingsStore`, `AssistantEndpoint`, `ConversationStore` |
+| adaptateurs pilotés | `adapters/driven/http_assistant.py` (urllib + socket), `adapters/driven/env_endpoint.py` (variable d'environnement), `adapters/driven/sqlite/assistant_settings.py` et `sqlite/conversations.py` (base), `adapters/driven/assistant_settings.py` (JSON, mode `--excel`), `adapters/driven/memory_conversations.py` |
 | adaptateurs pilotants | `controllers/assistant.py`, `ctk/assistant_view.py` (interface classique `--classic` : sans assistant) |

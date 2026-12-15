@@ -198,17 +198,10 @@ class Connectivity(Enum):
 
 @dataclass(frozen=True)
 class AssistantSettings:
-    url: str = ""                 # adresse de l'API de l'assistant (https://… ; http:// seulement en local)
-    token: str = ""               # jeton de cet appareil (secret : conservé en local, jamais affiché en clair)
+    url: str = ""                 # adresse de l'API de l'assistant : lue dans une variable d'environnement, jamais saisie
+    token: str = ""               # jeton de cet appareil (secret : conservé dans la base locale)
     send_labels: bool = False     # envoyer aussi les libellés des transactions ? (données personnelles : non par défaut)
     use_tools: bool = True        # l'assistant peut-il consulter l'historique (mois, transactions) par des outils ?
-
-
-@dataclass(frozen=True)
-class AssistantHealth:
-    model: str
-    gemini_configured: bool       # la clé Gemini est renseignée côté serveur
-    tokens_configured: bool       # au moins un jeton d'appareil est configuré côté serveur
 
 
 @dataclass(frozen=True)
@@ -251,7 +244,16 @@ class AssistantAnswer:
 
 
 @dataclass(frozen=True)
-class ConnectionReport:
-    connectivity: Connectivity
-    message: str                  # phrase prête à afficher
-    health: Optional[AssistantHealth] = None
+class StoredMessage:
+    """Un message d'une conversation enregistrée. `kind` : « user », « assistant » ou « tools » (données consultées)."""
+    kind: str
+    text: str
+    meta: str = ""
+
+
+@dataclass(frozen=True)
+class ConversationSummary:
+    """Une conversation de la liste (la plus récemment utilisée d'abord)."""
+    id: int
+    title: str
+    updated_at: dt.datetime
