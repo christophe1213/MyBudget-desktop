@@ -8,19 +8,21 @@ L'onglet **Assistant** permet de poser des questions en français sur son budget
 MyBudget → POST /chat (question + historique + digest, jeton) → API → Gemini → réponse → MyBudget
 ```
 
-## Adresse de l'API : une variable d'environnement
+## Adresse de l'API : le fichier `.env`
 
-L'adresse dépend du déploiement, pas de l'utilisateur : elle n'est **pas saisie** dans l'application mais lue dans la variable
-d'environnement **`MYBUDGET_ASSISTANT_URL`** (relue à chaque usage ; après modification, relancez MyBudget).
+L'adresse dépend du déploiement, pas de l'utilisateur : elle n'est **pas saisie** dans l'application. Copiez `.env.example` en
+**`.env`** (dans le dossier de `main.py`, ou à côté de `MyBudget.exe` une fois compilé), puis renseignez :
 
 ```
-setx MYBUDGET_ASSISTANT_URL "https://mon-assistant.example.com"      (Windows, puis rouvrir MyBudget)
-export MYBUDGET_ASSISTANT_URL="https://mon-assistant.example.com"    (Linux / macOS)
+MYBUDGET_ASSISTANT_URL=https://mon-assistant.example.com
 ```
+
+MyBudget lit ce fichier au démarrage (relancez-le après une modification). Une vraie variable d'environnement du même nom
+reste **prioritaire** sur le fichier. Le `.env` n'est pas versionné (`.gitignore`) ; `.env.example`, lui, l'est.
 
 Le `http://` n'est accepté que pour une API sur ce poste ou sur le réseau local (`localhost`, `127.x`, `10.x`, `192.168.x`,
 `172.16–31.x`) : des données financières ne doivent pas circuler en clair. Si la variable est absente ou refusée, la page
-l'indique (bandeau « Pas de connexion » et message précisant le nom de la variable).
+l'indique (bandeau « Pas de connexion » et message précisant le fichier `.env` et le nom de la variable).
 
 ## Jeton et réglages
 
@@ -126,5 +128,5 @@ MyBudget ── la même requête + etapes (appels + résultats) ──▶ API �
 |---|---|
 | domaine (pur) | `domain/services/assistant_digest.py` (le digest), `domain/services/assistant_tools.py` (les outils), `domain/services/network.py` (adresse locale ?) |
 | application | `use_cases/assistant.py`, ports `ChatWithAssistant`, `AssistantGateway`, `AssistantSettingsStore`, `AssistantEndpoint`, `ConversationStore` |
-| adaptateurs pilotés | `adapters/driven/http_assistant.py` (urllib + socket), `adapters/driven/env_endpoint.py` (variable d'environnement), `adapters/driven/sqlite/assistant_settings.py` et `sqlite/conversations.py` (base), `adapters/driven/assistant_settings.py` (JSON, mode `--excel`), `adapters/driven/memory_conversations.py` |
+| adaptateurs pilotés | `adapters/driven/http_assistant.py` (urllib + socket), `adapters/driven/env_endpoint.py` (variable d'environnement), `adapters/driven/dotenv.py` (lecture du `.env`), `adapters/driven/sqlite/assistant_settings.py` et `sqlite/conversations.py` (base), `adapters/driven/assistant_settings.py` (JSON, mode `--excel`), `adapters/driven/memory_conversations.py` |
 | adaptateurs pilotants | `controllers/assistant.py`, `ctk/assistant_view.py` (interface classique `--classic` : sans assistant) |

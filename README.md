@@ -50,7 +50,7 @@ d'une ligne est celui de la catégorie sur tout son historique : filtrer ne chan
 sur votre API FastAPI + Gemini. Hors connexion, un bandeau « Pas de connexion » (bouton « Actualiser », reconnexion automatique) remplace tout test
 préalable (« pas d'Internet » ≠ « assistant injoignable »), les appels se font en arrière-plan, et seul un digest chiffré est envoyé (libellés des
 transactions en option). Pour les anciennes données, l'assistant demande lui-même des **outils de lecture** (un mois, une
-période) que MyBudget exécute en local : seul le petit résultat part, et « Données consultées » vous montre quoi. Adresse de l'API dans la variable d'environnement `MYBUDGET_ASSISTANT_URL`, jeton demandé au premier usage et conversations enregistrés dans la base. Détails : `docs/assistant.md`.
+période) que MyBudget exécute en local : seul le petit résultat part, et « Données consultées » vous montre quoi. Adresse de l'API dans le fichier `.env` (`MYBUDGET_ASSISTANT_URL`, modèle : `.env.example`), jeton demandé au premier usage et conversations enregistrés dans la base. Détails : `docs/assistant.md`.
 
 **Appareils de synchronisation** : chaque appareil se présente à la connexion (message `hello` : identifiant stable + nom) ;
 le PC retient son nom, sa dernière adresse IP et la date de sa dernière synchronisation réussie (envoi confirmé par l'appareil,
@@ -245,6 +245,7 @@ seule fois à la création du compte (pas d'e-mail : l'application est locale), 
 | `test_category_detail_filter.py` | Détail par catégorie : filtres catégorie / jour précis / période Du–Au cumulables, bornes incluses, période refusée, « Tout afficher » |
 | `test_assistant_digest.py` | Assistant : contenu du digest, conventions de calcul, conformité au contrat de l'API (`assistant_api_contract.py`) |
 | `test_assistant_use_case.py` | Assistant : réglages, adresse de l'environnement (https obligatoire hors local), question sans test préalable, conversations |
+| `test_dotenv.py` | Lecture du fichier `.env` (guillemets, commentaires, priorité de l'environnement réel, modèle `.env.example`) |
 | `test_assistant_storage.py` | Assistant : variable d'environnement, jeton en base (et reprise de `assistant.json`), conversations SQLite et mémoire, migration vers le schéma 6 |
 | `test_assistant_tools.py` | Assistant : outils de lecture (mois, période, erreurs lisibles, confidentialité, taille, conformité à l'API) |
 | `test_assistant_gateway.py` | Assistant : client HTTP contre un vrai serveur local, détection Internet / API, fichier de réglages |

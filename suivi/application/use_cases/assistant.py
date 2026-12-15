@@ -28,8 +28,8 @@ MAX_CONVERSATIONS = 50     # conversations proposées dans la liste
 TITLE_LENGTH = 60
 
 NOT_CONFIGURED = "Saisissez d'abord le jeton de cet appareil pour utiliser l'assistant."
-NO_URL = ("L'adresse de l'assistant n'est pas définie. Définissez la variable d'environnement {variable} (par exemple "
-          "https://mon-assistant.example.com), puis relancez MyBudget.")
+NO_URL = ("L'adresse de l'assistant n'est pas définie. Renseignez {variable} dans le fichier .env (voir .env.example), "
+          "par exemple https://mon-assistant.example.com, puis relancez MyBudget.")
 BAD_URL = "L'adresse de l'assistant ({variable}) doit ressembler à https://mon-assistant.example.com."
 INSECURE_URL = ("L'adresse de l'assistant ({variable}) doit commencer par https:// : vos données financières seraient "
                 "envoyées en clair. (http:// n'est accepté que pour un assistant sur ce poste ou le réseau local.)")

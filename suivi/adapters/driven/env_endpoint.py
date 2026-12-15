@@ -1,7 +1,8 @@
-"""Adresse de l'API de l'assistant : lue dans une variable d'environnement (MYBUDGET_ASSISTANT_URL).
+"""Adresse de l'API de l'assistant : variable d'environnement MYBUDGET_ASSISTANT_URL.
 
 L'adresse dépend du déploiement (serveur de test, de production…), pas de l'utilisateur : elle ne se saisit pas dans
-l'application. Sous Windows : `setx MYBUDGET_ASSISTANT_URL https://mon-assistant.example.com`, puis relancer MyBudget.
+l'application. On la met dans le fichier `.env` (voir `.env.example`), chargé au démarrage par `main.py` (dotenv.py) ; une
+vraie variable d'environnement du même nom reste prioritaire.
 """
 from __future__ import annotations
 

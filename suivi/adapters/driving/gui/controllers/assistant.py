@@ -82,7 +82,7 @@ class AssistantController(Controller, AssistantListener):
     def _show_settings(self, settings) -> None:
         """L'adresse n'est pas saisissable : le panneau l'affiche, avec le nom de la variable qui la définit."""
         variable = self._assistant.url_variable
-        shown = f"{settings.url}   (variable {variable})" if settings.url else f"non définie : variable {variable}"
+        shown = f"{settings.url}   (variable {variable})" if settings.url else f"non définie : renseignez {variable} dans le fichier .env"
         self._view.show_settings(shown, settings.token, settings.send_labels, settings.use_tools)
 
     def _show_token_prompt(self, has_token: bool) -> None:

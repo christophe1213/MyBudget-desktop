@@ -16,6 +16,7 @@ import os
 import sys
 
 from suivi.adapters.driven.auth_wiring import sqlmodel_auth_ports
+from suivi.adapters.driven.dotenv import load_dotenv
 from suivi.adapters.driven.sync_journal import TextSyncJournal
 from suivi.adapters.driven.migration import database_exists, has_legacy_data, migrate
 from suivi.adapters.driven.wiring import excel_ports, sqlite_journal, sqlite_ports
@@ -42,6 +43,7 @@ def create_user_interface():
 
 def main() -> None:
     folder = data_dir()
+    load_dotenv(os.path.join(folder, ".env"))   # adresse de l'assistant, etc. (voir .env.example)
     legacy = "--excel" in sys.argv
     if not legacy and not database_exists(folder) and has_legacy_data(folder):
         try:
